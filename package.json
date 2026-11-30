@@ -4,9 +4,9 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "engines": {
-    "vscode": "*"
+    "vscode": "^1.80.0"
   },
   "main": "./extension.js",
   "activationEvents": [
