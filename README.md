@@ -255,6 +255,12 @@ move through the values that need editing.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.10.3
+
+Formatter review fix: labels and jump targets that begin with
+a single letter and digits (`N1END:`, `GOTOB N1END`) are no
+longer split by the address-spacing rule.
+
 ### 0.10.2
 
 Formatter review fixes: word spacing is now inserted only at

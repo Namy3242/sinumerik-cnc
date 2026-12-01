@@ -81,6 +81,13 @@ test('identifiers containing digits are never split', () => {
 	assert.strictEqual(formatProgram('X10Y20Z30'), 'X10 Y20 Z30');
 });
 
+test('labels starting with one letter and digits are never split', () => {
+	assert.strictEqual(formatProgram('N1END: G1 X10'), 'N1END: G1 X10');
+	assert.strictEqual(formatProgram('GOTOB N1END'), 'GOTOB N1END');
+	// A glued keyword still splits, and the label stays whole.
+	assert.strictEqual(formatProgram('N10GOTOF N1END'), 'N10 GOTOF N1END');
+});
+
 test('transfer-header directives are preserved verbatim', () => {
 	assert.strictEqual(formatProgram(';$PATH=/_N_WKS_DIR  '), ';$PATH=/_N_WKS_DIR  ');
 });
