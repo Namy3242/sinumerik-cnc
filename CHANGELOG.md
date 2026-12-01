@@ -6,6 +6,14 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.5.0]
+
+- Undefined subprogram warning: a called subprogram that is
+  defined nowhere (no PROC in the file or workspace, no like-named
+  file, no EXTERN declaration, not a CYCLE… standard cycle) is
+  flagged as a warning, for files inside a workspace folder.
+  Re-checked whenever the workspace index changes.
+
 ## [0.4.0]
 
 - Frame state visualization: status bar item with the programmable

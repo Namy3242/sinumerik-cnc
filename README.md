@@ -136,6 +136,31 @@ program ends (`M2`, `M30`, `M17`, `RET`) — or the file simply
 ends — the `MCALL` is flagged with a warning, because a forgotten
 cancellation is a common source of surprising extra calls.
 
+### Undefined subprogram warning
+
+A subprogram that is called but does not exist stops the real
+machine with an alarm — usually discovered with the workpiece
+already clamped. When a file inside a workspace calls a subprogram
+that resolves nowhere, the call is flagged as a warning. A name
+resolves when any of these holds:
+
+- a `PROC` with that name is defined in the same file or in
+  another file of the workspace,
+- a file of that name exists in the workspace (`FOO` in
+  `FOO.SPF`, the control's own convention — `L10`-style calls by
+  number work the same way),
+- the name is declared with `EXTERN` in the file (the declaration
+  states the subprogram lives outside the user programs, e.g. in
+  the manufacturer's area), or
+- it is a Siemens standard cycle (`CYCLE81`, `CYCLE84`, …),
+  which lives in the control's cycle area.
+
+The warning follows the call as files are created, edited and
+deleted: defining the subprogram in another file clears it. Files
+that are not part of a workspace folder are not checked, because
+there the neighbouring files are unknown and a subprogram that
+simply was not opened would be reported missing.
+
 ### Snippets
 
 Besides the original snippets, the following are included:
@@ -148,6 +173,13 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.5.0
+
+Added the undefined subprogram warning: calls of subprograms that
+are defined nowhere in the file or workspace (and are neither
+EXTERN-declared nor standard cycles) are flagged, re-checked live
+as the workspace index changes.
 
 ### 0.4.0
 

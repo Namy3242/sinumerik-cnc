@@ -34,6 +34,13 @@
 //   SCALE/MIRROR) deletes all previously programmed frame
 //   statements, only the additive forms (A…) accumulate
 //   (see src/frames.js).
+// - Undefined subprogram warning: a subprogram that is called but
+//   defined nowhere — no PROC in the file or the workspace, no
+//   like-named file, no EXTERN declaration — is flagged, because on
+//   the control that call stops the machine with an alarm. Standard
+//   cycles (CYCLE…) live on the control and are never flagged.
+//   Only checked for files inside a workspace folder, where the
+//   index covers the neighbouring files (see src/undefinedCalls.js).
 
 const vscode = require('vscode');
 const { CYCLES } = require('./src/cycles');
@@ -49,6 +56,7 @@ const {
 const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
+const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
 	createIndex,
 	buildIndex,
@@ -235,9 +243,15 @@ function activate(context) {
 	let workspaceIndex = createIndex();
 	const TARGET_GLOB = '**/*.{mpf,spf,def}';
 	const indexKey = (uri) => uri.toString();
+	// Assigned in the diagnostics section below: when the index
+	// changes, open documents are re-checked (a subprogram that was
+	// undefined may have just been defined in another file, or the
+	// reverse). A no-op until diagnostics are set up.
+	let onIndexChanged = () => {};
 
 	const indexDocument = (document) => {
 		indexFile(workspaceIndex, indexKey(document.uri), document.getText());
+		onIndexChanged();
 	};
 
 	const indexFromDisk = async (uri) => {
@@ -251,6 +265,7 @@ function activate(context) {
 		} catch {
 			removeFile(workspaceIndex, indexKey(uri));
 		}
+		onIndexChanged();
 	};
 
 	const rebuildWorkspaceIndex = async () => {
@@ -303,7 +318,10 @@ function activate(context) {
 			void indexFromDisk(uri);
 		}
 	});
-	indexWatcher.onDidDelete((uri) => removeFile(workspaceIndex, indexKey(uri)));
+	indexWatcher.onDidDelete((uri) => {
+		removeFile(workspaceIndex, indexKey(uri));
+		onIndexChanged();
+	});
 	context.subscriptions.push(
 		indexWatcher,
 		vscode.workspace.onDidOpenTextDocument((doc) => {
@@ -465,7 +483,36 @@ function activate(context) {
 			diagnostic.source = 'sinumerik';
 			found.push(diagnostic);
 		}
+		// Undefined subprogram calls. Only inside a workspace folder:
+		// without one the index cannot cover the neighbouring files,
+		// and a subprogram that simply was not opened would be
+		// reported missing.
+		if (vscode.workspace.getWorkspaceFolder(document.uri)) {
+			for (const issue of checkUndefinedSubprograms(
+				text,
+				(upper) => resolveSubprogram(workspaceIndex, upper).length > 0
+			)) {
+				const diagnostic = new vscode.Diagnostic(
+					new vscode.Range(
+						document.positionAt(issue.start),
+						document.positionAt(issue.end)
+					),
+					issue.message,
+					vscode.DiagnosticSeverity.Warning
+				);
+				diagnostic.source = 'sinumerik';
+				found.push(diagnostic);
+			}
+		}
 		diagnostics.set(document.uri, found);
+	};
+
+	// When the workspace index changes, a call that was undefined
+	// may have become defined (or the reverse): re-check everything.
+	onIndexChanged = () => {
+		for (const doc of vscode.workspace.textDocuments) {
+			refreshDiagnostics(doc);
+		}
 	};
 
 	context.subscriptions.push(
