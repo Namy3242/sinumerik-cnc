@@ -6,6 +6,18 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.7.0]
+
+- M-function hover: the predefined M functions of the manual
+  (section 2.13.1) — M0, M1, M2, M3, M4, M5, M6, M17, M19, M30,
+  M40–M45, M70 — plus the coolant functions M7/M8/M9, flagged as
+  the conventional assignment the manual's examples use
+  (formally machine-manufacturer defined, like all free M
+  numbers, which are therefore not guessed).
+- The modal status bar now also shows the spindle state
+  (M3/M4/M5/M70) and coolant state (M7/M8/M9) selected in the
+  file up to the cursor line.
+
 ## [0.6.0]
 
 - Cycle parameter hints expanded from 3 to 49 cycles: all

@@ -57,11 +57,26 @@ AMIRROR), plane selection (G17–G19), tool radius compensation
 frame suppression (G53, SUPA), dimensioning (G90, G91) and feed types
 (G93–G97).
 
+### M-function hover
+
+Hovering an M function shows its meaning. The dictionary covers
+the predefined M functions of the manual (section 2.13.1):
+M0, M1, M2, M3, M4, M5, M6, M17, M19, M30, M40–M45 and M70.
+Numbers outside that list are defined by the machine manufacturer
+(the manual says so explicitly), so they are not guessed.
+
+Coolant is the one exception: M7/M8 (on) and M9 (off) are not in
+the predefined table, but the manual's own examples use them for
+coolant throughout, so they are shown as the conventional
+assignment — and the hover says exactly that.
+
 ### Modal state in the status bar
 
 The status bar shows the modal codes currently in effect, inferred
 by scanning the file up to the cursor line — for example
 `Modal: G1 | G17 | G54 | G90`. It updates as the cursor moves.
+The spindle and coolant state selected by M functions is shown
+alongside, for example `Modal: G1 | G54 · Spindle M3 · Coolant M8`.
 
 Only codes the file itself selects are shown. The state at the start
 of a file depends on machine data ($MC_GCODE_RESET_VALUES), which the
@@ -189,6 +204,14 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.7.0
+
+Added M-function support: hover explanations for the predefined
+M functions of the manual (section 2.13.1), plus the conventional
+coolant functions M7/M8/M9, and the modal status bar now also
+shows the spindle and coolant state (e.g. "Spindle M3 ·
+Coolant M8") selected up to the cursor line.
 
 ### 0.6.0
 

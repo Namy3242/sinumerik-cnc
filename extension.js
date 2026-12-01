@@ -8,6 +8,11 @@
 //   Only the cycles listed in src/cycles.js (verified against the
 //   Siemens programming manual) are supported.
 // - G-code hover: explains the codes listed in src/gcodes.js
+// - M-function hover and spindle/coolant state: the predefined
+//   M functions of src/mcodes.js are explained on hover, and the
+//   modal status bar also shows the spindle (M3/M4/M5/M70) and
+//   coolant (M7/M8/M9) state selected up to the cursor line
+//   (see src/modal.js mStateAt).
 //   (meaning, G group, modal or non-modal).
 // - Modal state tracker: the status bar shows the modal codes the
 //   file itself has selected up to the cursor line. Groups the file
@@ -46,7 +51,14 @@ const vscode = require('vscode');
 const { CYCLES } = require('./src/cycles');
 const { parseCycleCalls, signature } = require('./src/parser');
 const { GROUP_NAMES } = require('./src/gcodes');
-const { modalStateAt, formatModalState, gcodeAtOffset } = require('./src/modal');
+const {
+	modalStateAt,
+	formatModalState,
+	gcodeAtOffset,
+	mcodeAtOffset,
+	mStateAt,
+	formatMState
+} = require('./src/modal');
 const {
 	frameStateAt,
 	frameCommandAt,
@@ -67,6 +79,20 @@ const {
 } = require('./src/workspaceIndex');
 
 const SELECTOR = { language: 'sinumerik' };
+
+function mcodeMarkdown(entry) {
+	const md = new vscode.MarkdownString();
+	md.appendMarkdown(`**${entry.code}** — ${entry.desc}\n\n`);
+	md.appendMarkdown('Predefined M function (manual §2.13.1)');
+	if (entry.conventional) {
+		md.appendMarkdown(
+			'\n\nConventional assignment: the manual\'s examples use ' +
+			'this number for coolant throughout, but formally the free ' +
+			'M numbers are defined by the machine manufacturer.'
+		);
+	}
+	return md;
+}
 
 function gcodeMarkdown(entry) {
 	const md = new vscode.MarkdownString();
@@ -228,6 +254,17 @@ function activate(context) {
 						new vscode.Range(
 							document.positionAt(hit.start),
 							document.positionAt(hit.end)
+						)
+					);
+				}
+				// A predefined M function from the dictionary.
+				const mHit = mcodeAtOffset(document.getText(), offset);
+				if (mHit) {
+					return new vscode.Hover(
+						mcodeMarkdown(mHit.entry),
+						new vscode.Range(
+							document.positionAt(mHit.start),
+							document.positionAt(mHit.end)
 						)
 					);
 				}
@@ -575,12 +612,21 @@ function activate(context) {
 		const offset = editor.document.offsetAt(lineEnd);
 		const text = editor.document.getText();
 		const state = modalStateAt(text, offset);
-		if (state.length === 0) {
+		const mText = formatMState(mStateAt(text, offset));
+		if (state.length === 0 && mText === '') {
 			statusBar.hide();
 		} else {
-			statusBar.text = `Modal: ${formatModalState(state)}`;
+			const parts = [];
+			if (state.length > 0) {
+				parts.push(formatModalState(state));
+			}
+			if (mText !== '') {
+				parts.push(mText);
+			}
+			statusBar.text = `Modal: ${parts.join(' · ')}`;
 			statusBar.tooltip =
-				'Modal G-code state selected in this file up to the cursor line.\n' +
+				'Modal G-code state and spindle/coolant M state selected in ' +
+				'this file up to the cursor line.\n' +
 				'Groups the file has not set are not shown — their defaults ' +
 				'depend on machine data ($MC_GCODE_RESET_VALUES).';
 			statusBar.show();
