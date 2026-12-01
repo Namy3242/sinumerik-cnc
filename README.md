@@ -167,6 +167,17 @@ program ends (`M2`, `M30`, `M17`, `RET`) — or the file simply
 ends — the `MCALL` is flagged with a warning, because a forgotten
 cancellation is a common source of surprising extra calls.
 
+### Tool list (setup sheet)
+
+The command **SINUMERIK: Show Tool List** scans the program and
+opens a setup sheet: every tool selection in order of appearance,
+with its block number, line, and the edge (D) in effect for it —
+including named tools (`T="DRILL_10"`) and `T0` (no tool). A D
+programmed in the same block belongs to that block's tool; without
+one, the edge most recently programmed is still in effect and is
+shown. Tools mentioned only in comments, message strings or
+`DEFINE` statements are not selections and are left out.
+
 ### Renumber block numbers
 
 The command **SINUMERIK: Renumber Block Numbers** renumbers the
@@ -221,6 +232,14 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.9.0
+
+Added the Show Tool List command: a setup sheet of the program's
+tool selections in order of appearance, each with the edge (D)
+in effect, its block number and line. Named tools and T0 are
+supported; tools in comments, strings and DEFINE statements are
+ignored.
 
 ### 0.8.0
 

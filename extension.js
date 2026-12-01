@@ -39,6 +39,9 @@
 //   SCALE/MIRROR) deletes all previously programmed frame
 //   statements, only the additive forms (A…) accumulate
 //   (see src/frames.js).
+// - Show Tool List command: opens a setup sheet of the program's
+//   tool selections (T…, with the D edge in effect, in order of
+//   appearance; see src/tools.js).
 // - Renumber Block Numbers command: renumbers the block-leading
 //   N numbers in document order (start/step from the
 //   sinumerik.renumber settings). Label definitions — including
@@ -74,6 +77,7 @@ const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
 const { renumberBlocks } = require('./src/renumber');
+const { extractToolList, formatToolReport } = require('./src/tools');
 const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
 	createIndex,
@@ -640,6 +644,23 @@ function activate(context) {
 				`SINUMERIK: Renumbered ${result.count} block numbers ` +
 				`(start ${start}, step ${step}).`
 			);
+		})
+	);
+
+	// --- Tool list (setup sheet) -----------------------------------
+	context.subscriptions.push(
+		vscode.commands.registerCommand('sinumerik.showToolList', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.document.languageId !== 'sinumerik') {
+				return;
+			}
+			const entries = extractToolList(editor.document.getText());
+			const sourceName = editor.document.fileName.split(/[\\/]/).pop();
+			const report = await vscode.workspace.openTextDocument({
+				language: 'markdown',
+				content: formatToolReport(entries, sourceName)
+			});
+			await vscode.window.showTextDocument(report, { preview: true });
 		})
 	);
 
