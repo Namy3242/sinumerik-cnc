@@ -12,8 +12,10 @@
 //    separated with a single space ("G1X10Y20" -> "G1 X10 Y20",
 //    "N10G54" -> "N10 G54"), and runs of blanks/tabs between words
 //    collapse to one space. A new word starts where a letter
-//    follows a digit, a decimal point, a closing parenthesis or
-//    a closing quote.
+//    follows a closing parenthesis or quote, or where it follows
+//    the numeric value of a single-letter address (X10, G54) —
+//    identifiers that contain digits (PART1LEN) are single words
+//    and are never split.
 //    Everything else stays glued: expressions ("X=R1+2"), cycle
 //    calls with their argument lists ("CYCLE81(10,5,3)"), labels
 //    ("N10:", "START:") and assignments are single atoms.
@@ -66,7 +68,15 @@ function splitAtoms(code) {
 		}
 		if (isLetter(ch) && current !== '') {
 			const last = current[current.length - 1];
-			if (isDigit(last) || last === '.' || last === ')' || last === '"') {
+			if (last === ')' || last === '"') {
+				flush();
+			} else if ((isDigit(last) || last === '.') &&
+				/^[A-Za-z][+-]?[0-9.]*$/.test(current)) {
+				// A digit ends a word only when the atom so far is a
+				// single-letter address with a numeric value (X10,
+				// G54, S2000). Identifiers that merely contain digits
+				// (PART1LEN, PASS1END, %_N_PART1A_MPF) are one word
+				// and are never split.
 				flush();
 			}
 		}
@@ -126,6 +136,13 @@ function formatLine(line, options) {
 	const body = line.slice(indent.length);
 	if (body === '') {
 		return '';
+	}
+	// Transfer-header directives (";$PATH=/_N_WKS_DIR") are
+	// machine-readable destination metadata, not comments: the
+	// loader expects the exact prefix, so the line is preserved
+	// verbatim.
+	if (body.startsWith(';$')) {
+		return line;
 	}
 	const semi = commentStart(body);
 	const codePart = semi === -1 ? body : body.slice(0, semi);

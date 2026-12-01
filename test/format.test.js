@@ -65,8 +65,24 @@ test('uppercase is off by default and never touches strings or comments', () => 
 test('the program header line survives', () => {
 	assert.strictEqual(
 		formatProgram('%_N_PROOF_MPF\n;$PATH=/_N_WKS_DIR\nN10G54'),
-		'%_N_PROOF_MPF\n; $PATH=/_N_WKS_DIR\nN10 G54'
+		'%_N_PROOF_MPF\n;$PATH=/_N_WKS_DIR\nN10 G54'
 	);
+});
+
+test('identifiers containing digits are never split', () => {
+	assert.strictEqual(formatProgram('DEF REAL PART1LEN=10'), 'DEF REAL PART1LEN=10');
+	assert.strictEqual(formatProgram('PASS1END: G1 X10'), 'PASS1END: G1 X10');
+	assert.strictEqual(formatProgram('%_N_PART1A_MPF'), '%_N_PART1A_MPF');
+	assert.strictEqual(
+		formatProgram('CYCLE81(10,PART1LEN,3)'),
+		'CYCLE81(10,PART1LEN,3)'
+	);
+	// ... while single-letter addresses still split as before.
+	assert.strictEqual(formatProgram('X10Y20Z30'), 'X10 Y20 Z30');
+});
+
+test('transfer-header directives are preserved verbatim', () => {
+	assert.strictEqual(formatProgram(';$PATH=/_N_WKS_DIR  '), ';$PATH=/_N_WKS_DIR  ');
 });
 
 test('formatting is idempotent', () => {

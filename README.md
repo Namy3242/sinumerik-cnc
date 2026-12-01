@@ -255,6 +255,15 @@ move through the values that need editing.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.10.2
+
+Formatter review fixes: word spacing is now inserted only at
+single-letter address boundaries, so identifiers containing
+digits (`PART1LEN`, `%_N_PART1A_MPF`, `PASS1END:`) are never
+split; transfer-header directives (`;$PATH=...`) are preserved
+verbatim; Format Selection no longer pulls in a line the
+selection only touches at column 0.
+
 ### 0.10.1
 
 Review fixes: renumbering now also updates jump references to
