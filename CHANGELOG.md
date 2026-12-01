@@ -6,6 +6,19 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.10.0]
+
+- Document and range formatting for SINUMERIK files, deliberately
+  conservative: word spacing in compact blocks is normalized
+  ("G1X10Y20" becomes "G1 X10 Y20"), comments are written
+  "; text" with one space before them, and trailing blanks are
+  trimmed. Indentation, blank lines and line endings are
+  preserved; expressions, cycle argument lists, labels and
+  string contents (messages, tool names) are never touched.
+  New setting `sinumerik.format.uppercaseKeywords` (default off)
+  uppercases code — never strings or comments. Formatting is
+  idempotent, so format-on-save is safe to enable.
+
 ## [0.9.0]
 
 - New command "SINUMERIK: Show Tool List": opens a setup sheet of

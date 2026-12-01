@@ -167,6 +167,21 @@ program ends (`M2`, `M30`, `M17`, `RET`) — or the file simply
 ends — the `MCALL` is flagged with a warning, because a forgotten
 cancellation is a common source of surprising extra calls.
 
+### Formatter
+
+Format Document (and Format Selection) works — deliberately
+conservative, because a formatter must never change what a
+program does. It only normalizes word spacing in compact blocks
+(`G1X10Y20` → `G1 X10 Y20`, `N10G54` → `N10 G54`), writes
+comments as `; text` with one space before them, and trims
+trailing blanks. Indentation, blank lines and line endings are
+preserved. Expressions (`X=R1+2`), cycle argument lists
+(`CYCLE81(10,5,3)`), labels, and string contents (MSG texts,
+tool names) are never touched. The setting
+`sinumerik.format.uppercaseKeywords` additionally uppercases
+code (never strings or comments) for shops that write NC in
+uppercase. Formatting is idempotent.
+
 ### Tool list (setup sheet)
 
 The command **SINUMERIK: Show Tool List** scans the program and
@@ -232,6 +247,15 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.10.0
+
+Added a document/range formatter (Format Document works,
+including format-on-save): conservative spacing normalization
+for compact blocks, comment spacing and trailing-blank trimming,
+with an optional keyword-uppercasing setting. Expressions, cycle
+argument lists, labels and string contents are never modified,
+and formatting is idempotent.
 
 ### 0.9.0
 
