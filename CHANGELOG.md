@@ -6,6 +6,19 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.10.3]
+
+Fix from code review (Copilot review of PR #19):
+
+- Formatter: identifiers that begin with a single letter and
+  digits — the label `N1END:` and jump targets such as
+  `GOTOB N1END` — were still split (`N1 END`) by the
+  address-spacing rule, after which the label definition was
+  no longer recognized. The rule now looks at the whole
+  following letter run: a lone letter or a known keyword
+  (GOTOF, TRANS, ...) starts a new word after an address
+  value, a longer run keeps the identifier whole.
+
 ## [0.10.2]
 
 Fixes from code review (Copilot review of PR #17):

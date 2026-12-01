@@ -38,6 +38,15 @@
 const isLetter = (ch) => /[A-Za-z]/.test(ch);
 const isDigit = (ch) => /[0-9]/.test(ch);
 
+// Keywords that may be glued directly onto an address value
+// ("N10GOTOF ..."): a letter run equal to one of these still
+// starts a new word after a single-letter address.
+const ADDRESS_FOLLOW_KEYWORDS = new Set([
+	'GOTO', 'GOTOF', 'GOTOB', 'GOTOC',
+	'TRANS', 'ATRANS', 'ROT', 'AROT',
+	'SCALE', 'ASCALE', 'MIRROR', 'AMIRROR'
+]);
+
 /**
  * Split a block (one line, comment already removed) into atoms.
  * Strings are consumed whole into the current atom.
@@ -72,12 +81,23 @@ function splitAtoms(code) {
 				flush();
 			} else if ((isDigit(last) || last === '.') &&
 				/^[A-Za-z][+-]?[0-9.]*$/.test(current)) {
-				// A digit ends a word only when the atom so far is a
-				// single-letter address with a numeric value (X10,
-				// G54, S2000). Identifiers that merely contain digits
-				// (PART1LEN, PASS1END, %_N_PART1A_MPF) are one word
-				// and are never split.
-				flush();
+				// The atom so far is a single-letter address with
+				// a numeric value (X10, G54, S2000). What follows
+				// decides whether the value ends here: a lone
+				// letter starts the next address (X10Y20) and a
+				// known keyword may be glued on (N10GOTOF), but a
+				// longer letter run means the digits belong to an
+				// identifier — the label N1END, PART1LEN — which
+				// is one word and is never split.
+				let runEnd = i;
+				while (runEnd < code.length && isLetter(code[runEnd])) {
+					runEnd++;
+				}
+				const run = code.slice(i, runEnd);
+				if (run.length === 1 ||
+					ADDRESS_FOLLOW_KEYWORDS.has(run.toUpperCase())) {
+					flush();
+				}
 			}
 		}
 		current += ch;
