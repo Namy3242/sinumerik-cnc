@@ -124,7 +124,7 @@ function parseArgs(code, openParen) {
 function parseCycleCalls(text, cycles) {
 	const code = stripComments(text);
 	const calls = [];
-	const re = /\b(CYCLE[0-9]+)[ \t]*\(/g;
+	const re = /\b(CYCLE[0-9]+|HOLES[0-9]+|POCKET[0-9]+|SLOT[0-9]+|LONGHOLE)[ \t]*\(/g;
 	let m;
 	while ((m = re.exec(code)) !== null) {
 		const name = m[1];
