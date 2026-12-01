@@ -4,7 +4,7 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -48,6 +48,7 @@
         "sinumerik.renumber.startNumber": {
           "type": "number",
           "default": 10,
+          "minimum": 0,
           "description": "First block number assigned by the Renumber Block Numbers command."
         },
         "sinumerik.renumber.step": {

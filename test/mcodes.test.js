@@ -84,6 +84,23 @@ test('M functions in comments do not set the state', () => {
 	]);
 });
 
+test('an M word that tails an identifier is not an M function', () => {
+	const tokens = tokenize('DEF INT PART_M3=0');
+	const frag = tokens.find((t) => t.word === 'M3');
+	assert.strictEqual(frag.mEntry, null);
+	assert.deepStrictEqual(mStateAt('DEF INT PART_M3=0', 17), []);
+	// ... while the compact form still works.
+	assert.deepStrictEqual(mStateAt('M3M8', 4), [
+		{ kind: 'spindle', code: 'M3' },
+		{ kind: 'coolant', code: 'M8' }
+	]);
+});
+
+test('DEFINE statements declare macros; their words set no state', () => {
+	assert.deepStrictEqual(mStateAt('DEFINE M13 AS M3 M7', 19), []);
+	assert.deepStrictEqual(mStateAt('N10 DEFINE X AS M3', 18), []);
+});
+
 test('mcodeAtOffset finds the M function under the cursor', () => {
 	const text = 'N10 M3 S2000';
 	const hit = mcodeAtOffset(text, 5);

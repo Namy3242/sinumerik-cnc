@@ -205,10 +205,17 @@ number and the increment come from the settings
 Only the digits change: indentation, the rest of the block
 (including the compact form `N10G1X10`) and line endings are
 preserved, and lines without a block number stay unnumbered.
-Label definitions are never touched — in SINUMERIK a jump target
-is a label, not a block number, and a label may itself look like
-one (`N10:`). That is also why renumbering is safe: no jump in
-the program can reference a block number.
+Label definitions are never touched — a label may itself look
+like a block number (`N10:`, `N123_START:`).
+
+Block numbers need one extra care: on SINUMERIK they are valid
+jump destinations too (manual section 3.1.5.2 — `GOTOB N100`,
+even a bare `GOTOB 100`). So the command also rewrites every
+jump reference to a renumbered number, throughout the whole
+document — a reference may live outside the renumbered
+selection. A reference whose name is also defined as a label
+(`N100:` exists) binds to the label and is left alone, as are
+mentions in comments and strings.
 
 ### Undefined subprogram warning
 
@@ -247,6 +254,17 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.10.1
+
+Review fixes: renumbering now also updates jump references to
+block numbers (they are valid jump destinations — manual
+3.1.5.2) and recognizes labels such as `N123_START:`; cycle
+hints no longer fire inside strings; M-function hover/state no
+longer misreads identifier tails (`PART_M3`), DEFINE bodies or
+the conventional coolant codes; the tool list ignores
+identifiers like `MY_T1`, block-numbered DEFINE statements and
+label lines.
 
 ### 0.10.0
 

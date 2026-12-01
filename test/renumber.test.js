@@ -57,7 +57,58 @@ test('CRLF line endings are preserved', () => {
 test('a step below 1 is clamped, and empty input is a no-op', () => {
 	const { text } = renumberBlocks('N1 A\nN2 B', { start: 0, step: 0 });
 	assert.strictEqual(text, 'N0 A\nN1 B');
-	assert.deepStrictEqual(renumberBlocks(''), { text: '', count: 0 });
+	const empty = renumberBlocks('');
+	assert.strictEqual(empty.text, '');
+	assert.strictEqual(empty.count, 0);
+	assert.strictEqual(empty.references, 0);
+});
+
+test('a negative start is clamped to zero', () => {
+	const { text } = renumberBlocks('N100 G1 X1', { start: -10 });
+	assert.strictEqual(text, 'N0 G1 X1');
+});
+
+test('a label that starts with a number-like prefix is still a label', () => {
+	const input = 'N123_START: G1 X1\nGOTOB N123_START';
+	const { text, count } = renumberBlocks(input);
+	assert.strictEqual(text, input);
+	assert.strictEqual(count, 0);
+});
+
+test('jump references to block numbers are updated (manual 3.1.5.2)', () => {
+	const { text, references } = renumberBlocks('N100 G1 X1\nGOTOB N100');
+	assert.strictEqual(text, 'N10 G1 X1\nGOTOB N10');
+	assert.strictEqual(references, 1);
+	const bare = renumberBlocks('N100 G1 X1\nIF R1 GOTOF 100');
+	assert.strictEqual(bare.text, 'N10 G1 X1\nIF R1 GOTOF 10');
+});
+
+test('a reference that names a label binds to the label, not the number', () => {
+	const input = 'N100: G1 X0\nN100 G1 X1\nGOTOB N100';
+	const { text, references } = renumberBlocks(input);
+	assert.strictEqual(text, 'N100: G1 X0\nN10 G1 X1\nGOTOB N100');
+	assert.strictEqual(references, 0);
+});
+
+test('references in comments and strings are not rewritten', () => {
+	const input = 'N100 G1 X1\n; GOTOB N100\nMSG("GOTOB N100")';
+	const { text, references } = renumberBlocks(input);
+	assert.strictEqual(text, 'N10 G1 X1\n; GOTOB N100\nMSG("GOTOB N100")');
+	assert.strictEqual(references, 0);
+});
+
+test('a line range renumbers only its blocks but fixes references everywhere', () => {
+	const input = 'N100 G1 X1\nGOTOB N100\nN200 G1 X2';
+	const { text, count, references } = renumberBlocks(input, { fromLine: 0, toLine: 0 });
+	assert.strictEqual(text, 'N10 G1 X1\nGOTOB N10\nN200 G1 X2');
+	assert.strictEqual(count, 1);
+	assert.strictEqual(references, 1);
+});
+
+test('duplicate numbers: each block gets a fresh number, references take the first', () => {
+	const { text, references } = renumberBlocks('N100 A\nN100 B\nGOTOB N100');
+	assert.strictEqual(text, 'N10 A\nN20 B\nGOTOB N10');
+	assert.strictEqual(references, 1);
 });
 
 test('header lines and comment lines are untouched', () => {

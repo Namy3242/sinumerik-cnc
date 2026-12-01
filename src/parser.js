@@ -105,6 +105,31 @@ function parseArgs(code, openParen) {
 }
 
 /**
+ * The [start, end) spans of the double-quoted strings in `code`
+ * (quotes included). Strings do not span lines.
+ */
+function stringSpans(code) {
+	const spans = [];
+	let start = -1;
+	for (let i = 0; i < code.length; i++) {
+		const ch = code[i];
+		if (ch === '\n') {
+			start = -1;
+			continue;
+		}
+		if (ch === '"') {
+			if (start === -1) {
+				start = i;
+			} else {
+				spans.push([start, i + 1]);
+				start = -1;
+			}
+		}
+	}
+	return spans;
+}
+
+/**
  * Find all calls of known cycles in `text`.
  *
  * `cycles` maps a cycle name to its parameter-name array (see
@@ -118,15 +143,21 @@ function parseArgs(code, openParen) {
  * when the position is beyond the cycle's definition. Empty arguments
  * (`,,`) count as one argument each, as on the control.
  *
- * Calls inside comments are ignored, and a cycle name that is part of
- * a longer word (e.g. a variable name) does not match.
+ * Calls inside comments and inside string literals are ignored (a
+ * cycle name in a MSG text is not a call), and a cycle name that is
+ * part of a longer word (e.g. a variable name) does not match.
  */
 function parseCycleCalls(text, cycles) {
 	const code = stripComments(text);
+	const spans = stringSpans(code);
+	const inString = (offset) => spans.some(([s, e]) => offset >= s && offset < e);
 	const calls = [];
 	const re = /\b(CYCLE[0-9]+|HOLES[0-9]+|POCKET[0-9]+|SLOT[0-9]+|LONGHOLE)[ \t]*\(/g;
 	let m;
 	while ((m = re.exec(code)) !== null) {
+		if (inString(m.index)) {
+			continue;
+		}
 		const name = m[1];
 		const params = cycles[name];
 		if (!params) {
@@ -165,4 +196,4 @@ function signature(name, cycles) {
 	return params ? `${name}(${params.join(', ')})` : name;
 }
 
-module.exports = { stripComments, parseCycleCalls, signature };
+module.exports = { stripComments, parseCycleCalls, signature, stringSpans };
