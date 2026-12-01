@@ -6,6 +6,17 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.8.0]
+
+- New command "SINUMERIK: Renumber Block Numbers": renumbers the
+  block-leading N numbers in document order, or within the lines
+  covered by the selection. Start number and step are settings
+  (`sinumerik.renumber.startNumber` / `sinumerik.renumber.step`,
+  both default 10). Everything else on the line is preserved,
+  unnumbered lines stay unnumbered, and label definitions
+  (including `N10:`) are never touched — labels are the jump
+  targets, block numbers are not.
+
 ## [0.7.0]
 
 - M-function hover: the predefined M functions of the manual
