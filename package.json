@@ -4,7 +4,7 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -34,6 +34,11 @@
       {
         "command": "sinumerik.renumberBlocks",
         "title": "Renumber Block Numbers",
+        "category": "SINUMERIK"
+      },
+      {
+        "command": "sinumerik.showToolList",
+        "title": "Show Tool List",
         "category": "SINUMERIK"
       }
     ],

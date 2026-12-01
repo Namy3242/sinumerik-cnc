@@ -6,6 +6,16 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.9.0]
+
+- New command "SINUMERIK: Show Tool List": opens a setup sheet of
+  the program's tool selections in order of appearance — tool
+  (numbered or named, T="…"), the edge (D) in effect for it, its
+  block number and line. A D in the same block belongs to that
+  block's tool; otherwise the most recently programmed edge is
+  carried over. Mentions in comments, message strings and DEFINE
+  statements are not selections and are ignored.
+
 ## [0.8.0]
 
 - New command "SINUMERIK: Renumber Block Numbers": renumbers the
