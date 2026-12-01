@@ -4,7 +4,7 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -55,6 +55,11 @@
           "default": 10,
           "minimum": 1,
           "description": "Increment between consecutive block numbers assigned by the Renumber Block Numbers command."
+        },
+        "sinumerik.format.uppercaseKeywords": {
+          "type": "boolean",
+          "default": false,
+          "description": "When formatting, uppercase address letters and keywords in the code. String contents (messages, tool names) and comments are never changed."
         }
       }
     },

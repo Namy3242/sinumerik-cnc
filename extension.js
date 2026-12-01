@@ -39,6 +39,10 @@
 //   SCALE/MIRROR) deletes all previously programmed frame
 //   statements, only the additive forms (A…) accumulate
 //   (see src/frames.js).
+// - Formatter: document and range formatting with the
+//   conservative formatter of src/format.js (word spacing and
+//   comment spacing; optional keyword uppercasing via the
+//   sinumerik.format.uppercaseKeywords setting).
 // - Show Tool List command: opens a setup sheet of the program's
 //   tool selections (T…, with the D edge in effect, in order of
 //   appearance; see src/tools.js).
@@ -78,6 +82,7 @@ const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
 const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
+const { formatProgram } = require('./src/format');
 const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
 	createIndex,
@@ -661,6 +666,46 @@ function activate(context) {
 				content: formatToolReport(entries, sourceName)
 			});
 			await vscode.window.showTextDocument(report, { preview: true });
+		})
+	);
+
+	// --- Formatter ---------------------------------------------------
+	// Conservative by design (see src/format.js): word spacing,
+	// comment spacing and trailing blanks only; strings,
+	// expressions and cycle argument lists are never touched.
+	const formatOptions = () => ({
+		uppercase: vscode.workspace
+			.getConfiguration('sinumerik')
+			.get('format.uppercaseKeywords', false)
+	});
+	const fullRange = (document) => new vscode.Range(
+		0, 0, document.lineCount - 1,
+		document.lineAt(document.lineCount - 1).range.end.character
+	);
+	context.subscriptions.push(
+		vscode.languages.registerDocumentFormattingEditProvider(SELECTOR, {
+			provideDocumentFormattingEdits(document) {
+				const text = document.getText();
+				const formatted = formatProgram(text, formatOptions());
+				if (formatted === text) {
+					return [];
+				}
+				return [vscode.TextEdit.replace(fullRange(document), formatted)];
+			}
+		}),
+		vscode.languages.registerDocumentRangeFormattingEditProvider(SELECTOR, {
+			provideDocumentRangeFormattingEdits(document, range) {
+				const lines = new vscode.Range(
+					range.start.line, 0, range.end.line,
+					document.lineAt(range.end.line).range.end.character
+				);
+				const text = document.getText(lines);
+				const formatted = formatProgram(text, formatOptions());
+				if (formatted === text) {
+					return [];
+				}
+				return [vscode.TextEdit.replace(lines, formatted)];
+			}
 		})
 	);
 
