@@ -14,6 +14,7 @@
 
 const { stripComments } = require('./parser');
 const { lookupGCode } = require('./gcodes');
+const { lookupMCode } = require('./mcodes');
 
 // Display order of the group-3 frame components.
 const FRAME_COMPONENT_ORDER = ['translation', 'rotation', 'scaling', 'mirroring'];
@@ -49,11 +50,14 @@ function blankStrings(text) {
 
 /**
  * Split program text into word tokens. A token is a run of letters
- * plus, for the letter G, the digits that follow it (so "G54" is one
- * token and the compact block "G54G90G1X10" still tokenizes into
- * G54 / G90 / G1 / X10). Comments and string contents never produce
- * tokens. Each token is { word, start, end, entry } where `entry` is
- * the dictionary entry from src/gcodes.js or null.
+ * plus, for the letters G and M, the digits that follow them (so
+ * "G54" and "M3" are single tokens and the compact block
+ * "G54G90G1X10" still tokenizes into G54 / G90 / G1 / X10). Words
+ * of several letters (TRANS, MCALL, MSG, ...) never absorb digits.
+ * Comments and string contents never produce tokens. Each token is
+ * { word, start, end, entry, mEntry } where `entry` is the
+ * dictionary entry from src/gcodes.js (or null) and `mEntry` the
+ * one from src/mcodes.js (or null).
  */
 function tokenize(text) {
 	const code = blankStrings(stripComments(text));
@@ -72,17 +76,23 @@ function tokenize(text) {
 		const letters = code.slice(i, j).toUpperCase();
 		let word = letters;
 		let end = j;
-		if (letters === 'G') {
+		if (letters === 'G' || letters === 'M') {
 			let k = j;
 			while (k < code.length && /[0-9]/.test(code[k])) {
 				k++;
 			}
 			if (k > j) {
-				word = `G${code.slice(j, k)}`;
+				word = `${letters}${code.slice(j, k)}`;
 				end = k;
 			}
 		}
-		tokens.push({ word, start: i, end, entry: lookupGCode(word) });
+		tokens.push({
+			word,
+			start: i,
+			end,
+			entry: lookupGCode(word),
+			mEntry: lookupMCode(word)
+		});
 		i = end;
 	}
 	return tokens;
@@ -151,4 +161,68 @@ function gcodeAtOffset(text, offset) {
 	return null;
 }
 
-module.exports = { tokenize, modalStateAt, formatModalState, gcodeAtOffset };
+/**
+ * The M-function entry for the token at `offset`, or null when the
+ * offset is not on a known M function. Returns
+ * { entry, start, end } with the token's range.
+ */
+function mcodeAtOffset(text, offset) {
+	for (const token of tokenize(text)) {
+		if (offset >= token.start && offset < token.end && token.mEntry) {
+			return { entry: token.mEntry, start: token.start, end: token.end };
+		}
+	}
+	return null;
+}
+
+// Display order of the M-state components.
+const M_STATE_ORDER = ['spindle', 'coolant'];
+
+/**
+ * The spindle and coolant state established by `text` up to (not
+ * including) `offset`: the M function that most recently set each
+ * component, as [{ kind, code }] in display order ('spindle'
+ * before 'coolant'). Components the scanned text never sets are
+ * absent — like the G tracker, this module does not guess power-on
+ * defaults. M functions that set neither component (M0, M6, ...)
+ * never appear.
+ */
+function mStateAt(text, offset) {
+	const limit = Math.max(0, Math.min(offset, text.length));
+	const tokens = tokenize(text.slice(0, limit));
+	const latest = new Map(); // kind -> code
+	for (const token of tokens) {
+		const entry = token.mEntry;
+		if (!entry) {
+			continue;
+		}
+		if (entry.spindle) {
+			latest.set('spindle', entry.spindle);
+		}
+		if (entry.coolant) {
+			latest.set('coolant', entry.coolant);
+		}
+	}
+	return M_STATE_ORDER
+		.filter((kind) => latest.has(kind))
+		.map((kind) => ({ kind, code: latest.get(kind) }));
+}
+
+/**
+ * One-line summary of an M state, e.g. "Spindle M3 · Coolant M8".
+ * Returns '' for an empty state.
+ */
+function formatMState(state) {
+	const label = { spindle: 'Spindle', coolant: 'Coolant' };
+	return state.map((s) => `${label[s.kind]} ${s.code}`).join(' · ');
+}
+
+module.exports = {
+	tokenize,
+	modalStateAt,
+	formatModalState,
+	gcodeAtOffset,
+	mcodeAtOffset,
+	mStateAt,
+	formatMState
+};
