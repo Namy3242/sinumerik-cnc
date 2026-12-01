@@ -4,7 +4,7 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -30,8 +30,29 @@
         "command": "sinumerik.showFrameState",
         "title": "Show Frame State at Cursor",
         "category": "SINUMERIK"
+      },
+      {
+        "command": "sinumerik.renumberBlocks",
+        "title": "Renumber Block Numbers",
+        "category": "SINUMERIK"
       }
     ],
+    "configuration": {
+      "title": "SINUMERIK",
+      "properties": {
+        "sinumerik.renumber.startNumber": {
+          "type": "number",
+          "default": 10,
+          "description": "First block number assigned by the Renumber Block Numbers command."
+        },
+        "sinumerik.renumber.step": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "description": "Increment between consecutive block numbers assigned by the Renumber Block Numbers command."
+        }
+      }
+    },
     "languages": [
       {
         "id": "sinumerik",

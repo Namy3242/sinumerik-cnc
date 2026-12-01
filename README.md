@@ -167,6 +167,23 @@ program ends (`M2`, `M30`, `M17`, `RET`) — or the file simply
 ends — the `MCALL` is flagged with a warning, because a forgotten
 cancellation is a common source of surprising extra calls.
 
+### Renumber block numbers
+
+The command **SINUMERIK: Renumber Block Numbers** renumbers the
+block numbers (`N…` at the start of a block) of the document — or
+of the lines covered by the selection — in order. The first
+number and the increment come from the settings
+`sinumerik.renumber.startNumber` and `sinumerik.renumber.step`
+(both default to 10).
+
+Only the digits change: indentation, the rest of the block
+(including the compact form `N10G1X10`) and line endings are
+preserved, and lines without a block number stay unnumbered.
+Label definitions are never touched — in SINUMERIK a jump target
+is a label, not a block number, and a label may itself look like
+one (`N10:`). That is also why renumbering is safe: no jump in
+the program can reference a block number.
+
 ### Undefined subprogram warning
 
 A subprogram that is called but does not exist stops the real
@@ -204,6 +221,14 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.8.0
+
+Added the Renumber Block Numbers command: block-leading N numbers
+are renumbered in document order (start and step configurable via
+`sinumerik.renumber.*` settings, selection-aware). Label
+definitions, including `N10:`-style labels, are jump targets and
+are never renumbered.
 
 ### 0.7.0
 

@@ -39,6 +39,11 @@
 //   SCALE/MIRROR) deletes all previously programmed frame
 //   statements, only the additive forms (A…) accumulate
 //   (see src/frames.js).
+// - Renumber Block Numbers command: renumbers the block-leading
+//   N numbers in document order (start/step from the
+//   sinumerik.renumber settings). Label definitions — including
+//   "N10:" — are jump targets, not block numbers, and are never
+//   touched (see src/renumber.js).
 // - Undefined subprogram warning: a subprogram that is called but
 //   defined nowhere — no PROC in the file or the workspace, no
 //   like-named file, no EXTERN declaration — is flagged, because on
@@ -68,6 +73,7 @@ const {
 const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
+const { renumberBlocks } = require('./src/renumber');
 const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
 	createIndex,
@@ -596,6 +602,44 @@ function activate(context) {
 				content: formatFrameReport(state, line + 1)
 			});
 			await vscode.window.showTextDocument(report, { preview: true });
+		})
+	);
+
+	// --- Renumber block numbers ------------------------------------
+	context.subscriptions.push(
+		vscode.commands.registerCommand('sinumerik.renumberBlocks', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.document.languageId !== 'sinumerik') {
+				return;
+			}
+			const document = editor.document;
+			// A non-empty selection renumbers the full lines it
+			// covers; otherwise the whole document is renumbered.
+			let range = new vscode.Range(0, 0, document.lineCount - 1,
+				document.lineAt(document.lineCount - 1).range.end.character);
+			if (!editor.selection.isEmpty) {
+				const startLine = editor.selection.start.line;
+				const endLine = editor.selection.end.line;
+				range = new vscode.Range(startLine, 0, endLine,
+					document.lineAt(endLine).range.end.character);
+			}
+			const config = vscode.workspace.getConfiguration('sinumerik');
+			const start = config.get('renumber.startNumber', 10);
+			const step = config.get('renumber.step', 10);
+			const result = renumberBlocks(document.getText(range), { start, step });
+			if (result.count === 0) {
+				void vscode.window.showInformationMessage(
+					'SINUMERIK: No block numbers found to renumber.'
+				);
+				return;
+			}
+			await editor.edit((editBuilder) => {
+				editBuilder.replace(range, result.text);
+			});
+			void vscode.window.showInformationMessage(
+				`SINUMERIK: Renumbered ${result.count} block numbers ` +
+				`(start ${start}, step ${step}).`
+			);
 		})
 	);
 
