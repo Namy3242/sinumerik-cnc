@@ -56,6 +56,11 @@ test('standard cycles (CYCLE + digits) are never reported', () => {
 	assert.deepStrictEqual(checkUndefinedSubprograms(text, none), []);
 });
 
+test('named standard cycles from the dictionary are never reported', () => {
+	const text = 'HOLES1(0,0,45,5,30,6)\nPOCKET3(100,0,2,-10)\nLONGHOLE(100,0,2,-5,,4)';
+	assert.deepStrictEqual(checkUndefinedSubprograms(text, none), []);
+});
+
 test('L<number> is a subprogram call by number', () => {
 	assert.deepStrictEqual(names(checkUndefinedSubprograms('L10\nL20', none)), ['L10', 'L20']);
 	// ... and it resolves when the like-named file exists (the

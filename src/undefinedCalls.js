@@ -16,9 +16,9 @@
 //   subprogram lives outside the user programs, e.g. in the
 //   manufacturer's area of the control — that is a definition for
 //   the purposes of this check),
-// - not a Siemens standard cycle (CYCLE followed by digits:
-//   CYCLE81, CYCLE84, CYCLE95, ... live in the control's cycle area,
-//   never in the workspace),
+// - not a Siemens standard cycle (CYCLE followed by digits, and
+//   the named cycles of src/cycles.js — HOLES1, POCKET3, ... —
+//   live in the control's cycle area, never in the workspace),
 // - and not resolvable through the workspace index (a PROC in
 //   another file, or a like-named file — "FOO" in FOO.SPF), which
 //   the caller supplies as the `isResolved` callback.
@@ -41,6 +41,7 @@
 
 const { stripComments } = require('./parser');
 const { collectDefinitions } = require('./symbols');
+const { CYCLES } = require('./cycles');
 
 /**
  * Return a copy of `text` in which the contents of double-quoted
@@ -238,7 +239,7 @@ function checkUndefinedSubprograms(text, isResolved) {
 		if (externs.has(call.upper)) {
 			continue;
 		}
-		if (/^CYCLE[0-9]+$/.test(call.upper)) {
+		if (/^CYCLE[0-9]+$/.test(call.upper) || call.upper in CYCLES) {
 			continue;
 		}
 		if (resolve(call.upper)) {

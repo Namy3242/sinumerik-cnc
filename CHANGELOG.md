@@ -6,6 +6,22 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.6.0]
+
+- Cycle parameter hints expanded from 3 to 49 cycles: all
+  technology cycles of section 3.23 of the SINUMERIK ONE
+  "NC Programming" manual (06/2019), verified against the
+  manual's Syntax — drilling (CYCLE78–CYCLE86, CYCLE830/840),
+  position patterns (CYCLE801/802, HOLES1, HOLES2), milling
+  (CYCLE60–CYCLE899, POCKET3/4, SLOT1/2, LONGHOLE), turning
+  (CYCLE62–CYCLE952) and grinding (CYCLE435/495, CYCLE4071–4079).
+  The parser now also recognizes the named cycles (HOLES…,
+  POCKET…, SLOT…, LONGHOLE). CYCLE81/82/83 follow the manual's
+  full interface form (leading parameters unchanged; CYCLE83's
+  seventh parameter is spelled _DAM).
+- The undefined-subprogram warning also exempts the named
+  standard cycles of the dictionary.
+
 ## [0.5.0]
 
 - Undefined subprogram warning: a called subprogram that is
