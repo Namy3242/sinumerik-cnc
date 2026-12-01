@@ -711,9 +711,15 @@ function activate(context) {
 		}),
 		vscode.languages.registerDocumentRangeFormattingEditProvider(SELECTOR, {
 			provideDocumentRangeFormattingEdits(document, range) {
+				// A range ending at column 0 of a line does not
+				// cover that line.
+				let endLine = range.end.line;
+				if (range.end.character === 0 && endLine > range.start.line) {
+					endLine--;
+				}
 				const lines = new vscode.Range(
-					range.start.line, 0, range.end.line,
-					document.lineAt(range.end.line).range.end.character
+					range.start.line, 0, endLine,
+					document.lineAt(endLine).range.end.character
 				);
 				const text = document.getText(lines);
 				const formatted = formatProgram(text, formatOptions());

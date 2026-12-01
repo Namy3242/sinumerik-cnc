@@ -6,6 +6,21 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.10.2]
+
+Fixes from code review (Copilot review of PR #17):
+
+- Formatter: the digit-to-letter spacing rule now applies only
+  at single-letter address boundaries (X10, G54, ...).
+  Identifiers that contain digits — `PART1LEN`, the label
+  `PASS1END:`, the header `%_N_PART1A_MPF`, names inside cycle
+  arguments — are single words and are no longer split apart.
+- Formatter: transfer-header directive lines (`;$PATH=...`) are
+  machine-readable metadata and are now preserved verbatim
+  instead of being normalized as comments.
+- Format Selection: a selection ending at column 0 of a line no
+  longer reformats that line.
+
 ## [0.10.1]
 
 Fixes from code review (Copilot review of PRs #13–#16):
