@@ -67,6 +67,27 @@ test('the compact form and unnumbered blocks work', () => {
 	);
 });
 
+test('identifiers ending in _T or _D are not tool words', () => {
+	const entries = extractToolList('DEF INT MY_T1, MY_D9\nMY_D9=7\nT2');
+	assert.deepStrictEqual(entries, [
+		{ tool: 'T2', name: null, d: null, line: 3, block: null }
+	]);
+});
+
+test('a DEFINE with a block number is skipped as well', () => {
+	const entries = extractToolList('N10 DEFINE CHANGE AS T99 D9\nT1');
+	assert.deepStrictEqual(entries, [
+		{ tool: 'T1', name: null, d: null, line: 2, block: null }
+	]);
+});
+
+test('a label line reports no block number', () => {
+	const entries = extractToolList('N10: T2 D1');
+	assert.strictEqual(entries.length, 1);
+	assert.strictEqual(entries[0].block, null);
+	assert.strictEqual(entries[0].d, 'D1');
+});
+
 test('an empty program yields an empty list and a clear report', () => {
 	assert.deepStrictEqual(extractToolList('G54\nM30'), []);
 	assert.ok(

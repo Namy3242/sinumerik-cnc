@@ -86,16 +86,39 @@ function tokenize(text) {
 				end = k;
 			}
 		}
+		// A G/M word that directly follows a letter or an underscore
+		// is the tail of a longer identifier (PART_M3, MY_G54), not
+		// an address: it gets no dictionary entry. (A digit before
+		// it is fine — compact blocks like M3M8 rely on that.)
+		const fragment = i > 0 && /[A-Za-z_]/.test(code[i - 1]);
 		tokens.push({
 			word,
 			start: i,
 			end,
-			entry: lookupGCode(word),
-			mEntry: lookupMCode(word)
+			entry: fragment ? null : lookupGCode(word),
+			mEntry: fragment ? null : lookupMCode(word)
 		});
 		i = end;
 	}
 	return tokens;
+}
+
+/**
+ * Replace every DEFINE statement line with blanks (same length, so
+ * offsets stay valid). A DEFINE only declares a macro; the words
+ * in its body are not executed, so they must not contribute to the
+ * modal or spindle/coolant state. (Hover on those words is
+ * unaffected — this is applied by the state trackers only.)
+ */
+function blankDefineLines(text) {
+	return text
+		.split('\n')
+		.map((line) =>
+			/^[ \t]*(N[0-9]+[ \t]+)?DEFINE\b/i.test(line)
+				? ' '.repeat(line.length)
+				: line
+		)
+		.join('\n');
 }
 
 /**
@@ -110,7 +133,7 @@ function tokenize(text) {
  */
 function modalStateAt(text, offset) {
 	const limit = Math.max(0, Math.min(offset, text.length));
-	const tokens = tokenize(text.slice(0, limit));
+	const tokens = tokenize(blankDefineLines(text.slice(0, limit)));
 	const single = new Map(); // group -> code
 	const frames = new Map(); // component -> code
 	for (const token of tokens) {
@@ -189,7 +212,7 @@ const M_STATE_ORDER = ['spindle', 'coolant'];
  */
 function mStateAt(text, offset) {
 	const limit = Math.max(0, Math.min(offset, text.length));
-	const tokens = tokenize(text.slice(0, limit));
+	const tokens = tokenize(blankDefineLines(text.slice(0, limit)));
 	const latest = new Map(); // kind -> code
 	for (const token of tokens) {
 		const entry = token.mEntry;

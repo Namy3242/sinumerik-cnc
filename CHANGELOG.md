@@ -6,6 +6,29 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.10.1]
+
+Fixes from code review (Copilot review of PRs #13–#16):
+
+- Renumber: block numbers ARE valid jump destinations on
+  SINUMERIK (manual 3.1.5.2) — the 0.8.0 claim that renumbering
+  cannot break a jump was wrong. Jump references (GOTOF / GOTOB /
+  GOTO / GOTOC, `N…` and bare-number forms) to renumbered numbers
+  are now rewritten throughout the document; a reference that
+  names a defined label still binds to the label. Also fixed:
+  labels such as `N123_START:` are recognized as labels, a
+  selection ending at column 0 no longer pulls in the next line,
+  and a negative start number is clamped to 0.
+- Cycle hints no longer fire inside string literals
+  (`MSG("POCKET3(...)")` is not a call).
+- M functions: the hover for the conventional coolant functions
+  M7/M8/M9 no longer also claims them as predefined; identifier
+  tails (`PART_M3`) are not M functions anymore; DEFINE statement
+  bodies no longer set the modal or spindle/coolant state.
+- Tool list: identifiers ending in `_T`/`_D` (`MY_T1`) are not
+  tool words, a DEFINE carrying a block number is skipped, and a
+  label line (`N10:`) no longer reports a block number.
+
 ## [0.10.0]
 
 - Document and range formatting for SINUMERIK files, deliberately
@@ -37,8 +60,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   (`sinumerik.renumber.startNumber` / `sinumerik.renumber.step`,
   both default 10). Everything else on the line is preserved,
   unnumbered lines stay unnumbered, and label definitions
-  (including `N10:`) are never touched — labels are the jump
-  targets, block numbers are not.
+  (including `N10:`) are never touched. (The claim originally
+  printed here — that block numbers cannot be jump targets — was
+  wrong; see the correction in 0.10.1.)
 
 ## [0.7.0]
 

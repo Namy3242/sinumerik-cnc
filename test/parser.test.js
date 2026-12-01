@@ -163,6 +163,14 @@ test('two calls on separate lines are both found', () => {
 	assert.strictEqual(calls[1].name, 'CYCLE82');
 });
 
+test('a cycle name inside a string is not a call', () => {
+	assert.deepStrictEqual(parseCycleCalls('MSG("POCKET3(100,0,2,-10)")', CYCLES), []);
+	assert.deepStrictEqual(parseCycleCalls('MSG("CYCLE81(1,2,3,4,5,6,7,8,9,10,11)")', CYCLES), []);
+	const real = parseCycleCalls('MSG("DRILL")\nCYCLE81(1,2,3,4,5)', CYCLES);
+	assert.strictEqual(real.length, 1);
+	assert.strictEqual(real[0].name, 'CYCLE81');
+});
+
 test('stripComments preserves length and removes comment text', () => {
 	const text = 'G1 X10 ; comment\nG1 X20';
 	const stripped = stripComments(text);

@@ -14,8 +14,9 @@
 // control).
 //
 // Care is taken about what is NOT a tool word:
-// - T must stand alone as an address: a letter before or after it
-//   makes it part of a longer word (TRANS, TRAVERSE, XT1, ...).
+// - T must stand alone as an address: a letter or an underscore
+//   before it makes it part of a longer identifier (TRANS,
+//   TRAVERSE, XT1, MY_T1, ...).
 // - Comments are stripped first (src/parser.js), and string
 //   contents are skipped — except the string that is a named
 //   tool's own T="..." operand.
@@ -24,7 +25,6 @@
 
 const { stripComments } = require('./parser');
 
-const isLetter = (ch) => /[A-Za-z]/.test(ch);
 const isDigit = (ch) => /[0-9]/.test(ch);
 
 /**
@@ -44,7 +44,7 @@ function scanBlock(line) {
 		}
 		const upper = ch.toUpperCase();
 		if ((upper === 'T' || upper === 'D') &&
-			(i === 0 || !isLetter(line[i - 1]))) {
+			(i === 0 || !/[A-Za-z_]/.test(line[i - 1]))) {
 			// Numeric form: T12 / D1.
 			if (i + 1 < line.length && isDigit(line[i + 1])) {
 				let j = i + 1;
@@ -95,7 +95,8 @@ function extractToolList(text) {
 	lines.forEach((line, index) => {
 		// A DEFINE statement names a macro and gives its expansion;
 		// the words in it are not selections made by the program.
-		if (/^[ \t]*DEFINE\b/i.test(line)) {
+		// The statement may carry a block number (N10 DEFINE ...).
+		if (/^[ \t]*(N[0-9]+[ \t]+)?DEFINE\b/i.test(line)) {
 			return;
 		}
 		const events = scanBlock(line);
@@ -103,7 +104,10 @@ function extractToolList(text) {
 			return;
 		}
 		const blockMatch = /^[ \t]*N([0-9]+)/.exec(line);
-		const block = blockMatch ? `N${parseInt(blockMatch[1], 10)}` : null;
+		// "N10:" is a label, not a block number.
+		const block = blockMatch && !/^[ \t]*:/.test(line.slice(blockMatch[0].length))
+			? `N${parseInt(blockMatch[1], 10)}`
+			: null;
 		const lineD = events.filter((e) => e.kind === 'D');
 		const ownD = lineD.length > 0 ? lineD[lineD.length - 1].d : null;
 		for (const event of events) {

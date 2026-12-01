@@ -49,8 +49,10 @@
 // - Renumber Block Numbers command: renumbers the block-leading
 //   N numbers in document order (start/step from the
 //   sinumerik.renumber settings). Label definitions — including
-//   "N10:" — are jump targets, not block numbers, and are never
-//   touched (see src/renumber.js).
+//   "N10:" — are never touched, and jump references to renumbered
+//   numbers (block numbers are valid jump destinations, manual
+//   3.1.5.2) are updated throughout the document
+//   (see src/renumber.js).
 // - Undefined subprogram warning: a subprogram that is called but
 //   defined nowhere — no PROC in the file or the workspace, no
 //   like-named file, no EXTERN declaration — is flagged, because on
@@ -98,13 +100,15 @@ const SELECTOR = { language: 'sinumerik' };
 function mcodeMarkdown(entry) {
 	const md = new vscode.MarkdownString();
 	md.appendMarkdown(`**${entry.code}** — ${entry.desc}\n\n`);
-	md.appendMarkdown('Predefined M function (manual §2.13.1)');
 	if (entry.conventional) {
 		md.appendMarkdown(
-			'\n\nConventional assignment: the manual\'s examples use ' +
-			'this number for coolant throughout, but formally the free ' +
-			'M numbers are defined by the machine manufacturer.'
+			'Conventional assignment (not one of the predefined M ' +
+			'functions): the manual\'s examples use this number for ' +
+			'coolant throughout, but formally the free M numbers are ' +
+			'defined by the machine manufacturer.'
 		);
+	} else {
+		md.appendMarkdown('Predefined M function (manual §2.13.1)');
 	}
 	return md;
 }
@@ -622,32 +626,44 @@ function activate(context) {
 				return;
 			}
 			const document = editor.document;
-			// A non-empty selection renumbers the full lines it
-			// covers; otherwise the whole document is renumbered.
-			let range = new vscode.Range(0, 0, document.lineCount - 1,
-				document.lineAt(document.lineCount - 1).range.end.character);
+			// A non-empty selection limits renumbering to the lines
+			// it covers; jump references are still updated in the
+			// whole document (see src/renumber.js). A selection that
+			// ends at column 0 of a line does not cover that line.
+			let fromLine = 0;
+			let toLine = document.lineCount - 1;
 			if (!editor.selection.isEmpty) {
-				const startLine = editor.selection.start.line;
-				const endLine = editor.selection.end.line;
-				range = new vscode.Range(startLine, 0, endLine,
-					document.lineAt(endLine).range.end.character);
+				fromLine = editor.selection.start.line;
+				toLine = editor.selection.end.line;
+				if (editor.selection.end.character === 0 && toLine > fromLine) {
+					toLine--;
+				}
 			}
 			const config = vscode.workspace.getConfiguration('sinumerik');
 			const start = config.get('renumber.startNumber', 10);
 			const step = config.get('renumber.step', 10);
-			const result = renumberBlocks(document.getText(range), { start, step });
+			const text = document.getText();
+			const result = renumberBlocks(text, { start, step, fromLine, toLine });
 			if (result.count === 0) {
 				void vscode.window.showInformationMessage(
 					'SINUMERIK: No block numbers found to renumber.'
 				);
 				return;
 			}
-			await editor.edit((editBuilder) => {
-				editBuilder.replace(range, result.text);
-			});
+			if (result.text !== text) {
+				const range = new vscode.Range(0, 0, document.lineCount - 1,
+					document.lineAt(document.lineCount - 1).range.end.character);
+				await editor.edit((editBuilder) => {
+					editBuilder.replace(range, result.text);
+				});
+			}
 			void vscode.window.showInformationMessage(
 				`SINUMERIK: Renumbered ${result.count} block numbers ` +
-				`(start ${start}, step ${step}).`
+				`(start ${start}, step ${step})` +
+				(result.references > 0
+					? ` and updated ${result.references} jump reference` +
+						(result.references === 1 ? '' : 's') + '.'
+					: '.')
 			);
 		})
 	);
