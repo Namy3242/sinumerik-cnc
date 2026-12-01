@@ -25,12 +25,27 @@
 // - MCALL warning: a modal call (MCALL ...) that is still active at
 //   the program end was probably meant to be cancelled with a bare
 //   MCALL block (see src/mcall.js).
+// - Frame state: the status bar also shows the programmable frame
+//   ($P_PFRAME) the file builds up to the cursor line — translation,
+//   rotation, scaling and mirroring with their actual values — and
+//   the command "SINUMERIK: Show Frame State at Cursor" opens a
+//   report of how the frame was built. The replay follows the
+//   manual (section 2.12): a substituting command (TRANS/ROT/
+//   SCALE/MIRROR) deletes all previously programmed frame
+//   statements, only the additive forms (A…) accumulate
+//   (see src/frames.js).
 
 const vscode = require('vscode');
 const { CYCLES } = require('./src/cycles');
 const { parseCycleCalls, signature } = require('./src/parser');
 const { GROUP_NAMES } = require('./src/gcodes');
 const { modalStateAt, formatModalState, gcodeAtOffset } = require('./src/modal');
+const {
+	frameStateAt,
+	frameCommandAt,
+	formatFrameSummary,
+	formatFrameReport
+} = require('./src/frames');
 const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
@@ -60,6 +75,40 @@ function gcodeMarkdown(entry) {
 			'the absolute form replaces, the additive form (A…) adds.'
 		);
 	}
+	return md;
+}
+
+const ABSOLUTE_FRAME_WORDS = new Set(['TRANS', 'ROT', 'SCALE', 'MIRROR']);
+
+function frameMarkdown(document, frameHit) {
+	const md = new vscode.MarkdownString();
+	const line = document.positionAt(frameHit.start).line;
+	const lineEndOffset = document.offsetAt(document.lineAt(line).range.end);
+	const state = frameStateAt(document.getText(), lineEndOffset);
+	const summary = formatFrameSummary(state);
+	if (ABSOLUTE_FRAME_WORDS.has(frameHit.command)) {
+		md.appendMarkdown(
+			`**${frameHit.command}** — substituting (absolute) frame command\n\n` +
+				'It deletes **all** previously programmed frame statements: ' +
+				'only this command takes effect, and everything built before ' +
+				'it (translation, rotation, scaling, mirroring) is discarded ' +
+				'(Programming Manual, section 2.12.2). Use the additive form ' +
+				'(A…) to build on the current frame.\n\n'
+		);
+	} else if (frameHit.command === 'G58' || frameHit.command === 'G59') {
+		md.appendMarkdown(
+			`**${frameHit.command}** — programmable work offset: replaces the ` +
+				(frameHit.command === 'G58' ? 'coarse' : 'fine') +
+				' translation component for the specified axes; the other ' +
+				'frame components are not affected (section 2.12.4).\n\n'
+		);
+	} else {
+		md.appendMarkdown(
+			`**${frameHit.command}** — additive frame command: it builds on ` +
+				'the current programmable frame.\n\n'
+		);
+	}
+	md.appendMarkdown(`Frame after this block: ${summary || '(identity)'}`);
 	return md;
 }
 
@@ -150,6 +199,18 @@ function activate(context) {
 					if (Object.prototype.hasOwnProperty.call(CYCLES, word)) {
 						return new vscode.Hover(signatureMarkdown(word), wordRange);
 					}
+				}
+				// A frame command (TRANS, AROT, G58, ...): show the
+				// frame this block leaves behind.
+				const frameHit = frameCommandAt(document.getText(), offset);
+				if (frameHit) {
+					return new vscode.Hover(
+						frameMarkdown(document, frameHit),
+						new vscode.Range(
+							document.positionAt(frameHit.start),
+							document.positionAt(frameHit.end)
+						)
+					);
 				}
 				// A G code or modal program word from the dictionary.
 				const hit = gcodeAtOffset(document.getText(), offset);
@@ -424,27 +485,72 @@ function activate(context) {
 	statusBar.name = 'SINUMERIK modal state';
 	context.subscriptions.push(statusBar);
 
+	// --- Status bar: programmable frame up to the cursor line ---------
+	const frameStatusBar = vscode.window.createStatusBarItem(
+		vscode.StatusBarAlignment.Left,
+		99
+	);
+	frameStatusBar.name = 'SINUMERIK frame state';
+	frameStatusBar.command = 'sinumerik.showFrameState';
+	context.subscriptions.push(frameStatusBar);
+
+	// --- Command: full frame report for the cursor line ---------------
+	context.subscriptions.push(
+		vscode.commands.registerCommand('sinumerik.showFrameState', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.document.languageId !== 'sinumerik') {
+				return;
+			}
+			const line = editor.selection.active.line;
+			const lineEnd = editor.document.lineAt(line).range.end;
+			const state = frameStateAt(
+				editor.document.getText(),
+				editor.document.offsetAt(lineEnd)
+			);
+			const report = await vscode.workspace.openTextDocument({
+				language: 'markdown',
+				content: formatFrameReport(state, line + 1)
+			});
+			await vscode.window.showTextDocument(report, { preview: true });
+		})
+	);
+
 	const updateStatusBar = () => {
 		const editor = vscode.window.activeTextEditor;
 		if (!editor || editor.document.languageId !== 'sinumerik') {
 			statusBar.hide();
+			frameStatusBar.hide();
 			return;
 		}
 		// Scan through the end of the cursor line: the state shown is
 		// the state in effect on that line.
 		const lineEnd = editor.document.lineAt(editor.selection.active.line).range.end;
 		const offset = editor.document.offsetAt(lineEnd);
-		const state = modalStateAt(editor.document.getText(), offset);
+		const text = editor.document.getText();
+		const state = modalStateAt(text, offset);
 		if (state.length === 0) {
 			statusBar.hide();
-			return;
+		} else {
+			statusBar.text = `Modal: ${formatModalState(state)}`;
+			statusBar.tooltip =
+				'Modal G-code state selected in this file up to the cursor line.\n' +
+				'Groups the file has not set are not shown — their defaults ' +
+				'depend on machine data ($MC_GCODE_RESET_VALUES).';
+			statusBar.show();
 		}
-		statusBar.text = `Modal: ${formatModalState(state)}`;
-		statusBar.tooltip =
-			'Modal G-code state selected in this file up to the cursor line.\n' +
-			'Groups the file has not set are not shown — their defaults ' +
-			'depend on machine data ($MC_GCODE_RESET_VALUES).';
-		statusBar.show();
+		const frameSummary = formatFrameSummary(frameStateAt(text, offset));
+		if (frameSummary === '') {
+			frameStatusBar.hide();
+		} else {
+			frameStatusBar.text = `Frame: ${frameSummary}`;
+			frameStatusBar.tooltip =
+				'Programmable frame ($P_PFRAME) built by this file up to the ' +
+				'cursor line, on top of the settable work offset.\n' +
+				'A substituting command (TRANS/ROT/SCALE/MIRROR) deletes all ' +
+				'previously programmed frame statements.\n' +
+				'Click for the full report of how the frame was built.';
+			frameStatusBar.show();
+		}
 	};
 
 	context.subscriptions.push(

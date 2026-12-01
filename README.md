@@ -52,6 +52,32 @@ of a file depends on machine data ($MC_GCODE_RESET_VALUES), which the
 extension cannot know, so groups the file never sets are left out
 instead of being guessed.
 
+### Frame state (programmable frame visualization)
+
+A second status-bar item shows the programmable frame ($P_PFRAME)
+the file has built up to the cursor line, with the actual values —
+for example `Frame: G54 · Trans X55 Y35 · Rot Z45°`. Clicking it (or
+running the command **SINUMERIK: Show Frame State at Cursor**)
+opens a report with the full picture: the settable work offset, the
+translation (with the coarse/fine split when G58/G59 are used), the
+rotation as RPY angles, scaling, mirroring, and the list of frame
+commands that built the state.
+
+The replay follows the Siemens Programming Manual (section 2.12),
+including the rule that surprises everyone once: a substituting
+frame command — `TRANS`, `ROT`, `SCALE`, `MIRROR` — deletes **all**
+previously programmed frame statements, so a `ROT` after a `TRANS`
+throws the translation away. Only the additive forms (`ATRANS`,
+`AROT`, `ASCALE`, `AMIRROR`) accumulate. Hovering a frame command
+shows the frame that block leaves behind, and hovering a
+substituting command calls the reset out explicitly. `G58`/`G59`
+(coarse/fine translation) and `RPL` plane rotations are supported.
+
+Values written as expressions or R parameters cannot be resolved
+from the program text; they are shown as `?` and stay unknown under
+additive commands until a substituting command sets them again —
+nothing is guessed, the same policy as the modal tracker.
+
 ### Structure diagnostics
 
 Three structural problems are flagged as warnings while you edit:
@@ -122,6 +148,17 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.4.0
+
+Added the frame state visualization: the status bar shows the
+programmable frame (translation / rotation / scaling / mirroring
+with values) at the cursor line, hovering a frame command shows
+the frame it leaves behind, and the command "SINUMERIK: Show
+Frame State at Cursor" opens a full report. The replay implements
+the manual's frame semantics (section 2.12), including the
+reset-all behavior of substituting commands and G58/G59
+coarse/fine translations.
 
 ### 0.1.0
 
