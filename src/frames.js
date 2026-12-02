@@ -185,7 +185,31 @@ function isIdentityMatrix(m) {
 // --- Frame command parsing -------------------------------------------
 
 const COMMAND_RE =
-	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b|(?<![A-Za-z_])G0*(58|59)(?![0-9])/gi;
+	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b/gi;
+const G58_RE = /G0*(58|59)(?![0-9_])/g;
+
+/**
+ * True when the G58/G59 match at `index` in `codeLine` is a real
+ * command and not part of an identifier or a label definition.
+ * A real G58/G59 stands at the start of the block, after
+ * whitespace, or glued to the block number ("N10G59X5"); glued
+ * to anything else ("P1G58:", "X=PART1G58X20") it belongs to
+ * that identifier or expression. A word that is immediately
+ * followed by a colon is a label definition ("G58_LOOP:").
+ */
+function isG58Command(codeLine, index) {
+	if (index > 0) {
+		const before = codeLine.slice(0, index);
+		if (!/[ \t]$/.test(before) && !/(?:^|[ \t])N[0-9]+$/.test(before)) {
+			return false;
+		}
+	}
+	let end = index;
+	while (end < codeLine.length && /[A-Za-z0-9_]/.test(codeLine[end])) {
+		end++;
+	}
+	return codeLine[end] !== ':';
+}
 
 /**
  * Find the frame commands in one block (one line of code with
@@ -201,12 +225,25 @@ function findCommands(codeLine) {
 	let m;
 	while ((m = COMMAND_RE.exec(codeLine)) !== null) {
 		found.push({
-			command: m[1] ? m[1].toUpperCase() : `G${m[2]}`,
+			command: m[1].toUpperCase(),
 			start: m.index,
 			end: m.index + m[0].length,
 			segStart: m.index + m[0].length
 		});
 	}
+	G58_RE.lastIndex = 0;
+	while ((m = G58_RE.exec(codeLine)) !== null) {
+		if (!isG58Command(codeLine, m.index)) {
+			continue;
+		}
+		found.push({
+			command: `G${m[1]}`,
+			start: m.index,
+			end: m.index + m[0].length,
+			segStart: m.index + m[0].length
+		});
+	}
+	found.sort((a, b) => a.start - b.start);
 	for (let i = 0; i < found.length; i++) {
 		const segEnd = i + 1 < found.length ? found[i + 1].start : codeLine.length;
 		found[i].segment = codeLine.slice(found[i].segStart, segEnd);
@@ -226,77 +263,128 @@ const NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)$/;
  *
  * Only top-level addresses count: an axis letter that belongs to
  * an identifier or a bracketed expression is part of the current
- * value, never a new assignment — "X=OFFSET_X10" is one unknown
- * X, and the Y of "X=$AA_IM[Y]" does not touch the Y component.
- * An address starts at the segment start or after whitespace, a
- * digit (compact form "X10Y20") or a closing parenthesis, and is
- * not followed by another letter (that would be an identifier).
+ * value, never a new assignment — "X=OFFSET_X10" and
+ * "X=OFFSET1Y20" are each one unknown X, and the Y of
+ * "X=$AA_IM[Y]" does not touch the Y component. A value is
+ * consumed as a whole: a plain numeric literal may be followed
+ * directly by the next address (compact form "X10Y20",
+ * "X10.Y20"), while an identifier or expression runs to the
+ * next whitespace — its letters are never addresses.
  */
 function parseAssignments(segment) {
-	const starts = [];
-	const isDigitCh = (ch) => /[0-9]/.test(ch);
-	let depth = 0;
-	let i = 0;
-	while (i < segment.length) {
+	const result = [];
+	const n = segment.length;
+	/** { axis, len } when an address (X/Y/Z/RPL) starts at `i`. */
+	const axisAt = (i) => {
+		if (
+			segment.slice(i, i + 3).toUpperCase() === 'RPL' &&
+			!/[A-Za-z_]/.test(segment[i + 3] || '')
+		) {
+			return { axis: 'RPL', len: 3 };
+		}
 		const ch = segment[i];
-		if (ch === '[' || ch === '(') {
-			depth++;
+		if (
+			(ch === 'X' || ch === 'Y' || ch === 'Z' ||
+				ch === 'x' || ch === 'y' || ch === 'z') &&
+			!/[A-Za-z_]/.test(segment[i + 1] || '')
+		) {
+			return { axis: ch.toUpperCase(), len: 1 };
+		}
+		return null;
+	};
+	let i = 0;
+	let forceAddr = false;
+	while (i < n) {
+		const prevOk =
+			i === 0 || segment[i - 1] === ' ' || segment[i - 1] === '\t' ||
+			segment[i - 1] === ')';
+		const addr = prevOk || forceAddr ? axisAt(i) : null;
+		forceAddr = false;
+		if (!addr) {
 			i++;
 			continue;
 		}
-		if (ch === ']' || ch === ')') {
-			depth = Math.max(0, depth - 1);
-			i++;
-			continue;
+		const addrEnd = i + addr.len;
+		let j = addrEnd;
+		while (segment[j] === ' ' || segment[j] === '\t') {
+			j++;
 		}
-		if (depth === 0) {
-			const prev = i > 0 ? segment[i - 1] : '';
-			const prevOk =
-				i === 0 || prev === ' ' || prev === '\t' || isDigitCh(prev) || prev === ')';
-			if (prevOk) {
-				let axis = null;
-				let addrLen = 0;
-				const three = segment.slice(i, i + 3).toUpperCase();
-				const afterThree = segment[i + 3] || '';
-				if (three === 'RPL' && !/[A-Za-z_]/.test(afterThree)) {
-					axis = 'RPL';
-					addrLen = 3;
-				} else if (
-					(ch === 'X' || ch === 'Y' || ch === 'Z' ||
-						ch === 'x' || ch === 'y' || ch === 'z') &&
-					!/[A-Za-z_]/.test(segment[i + 1] || '')
-				) {
-					axis = ch.toUpperCase();
-					addrLen = 1;
-				}
-				if (axis !== null) {
-					let j = i + addrLen;
-					while (segment[j] === ' ' || segment[j] === '\t') {
-						j++;
-					}
-					if (segment[j] === '=') {
-						j++;
-						while (segment[j] === ' ' || segment[j] === '\t') {
-							j++;
-						}
-					}
-					starts.push({ axis, valueStart: j, start: i });
-					i = j;
-					continue;
-				}
+		let hasEq = false;
+		if (segment[j] === '=') {
+			hasEq = true;
+			j++;
+			while (segment[j] === ' ' || segment[j] === '\t') {
+				j++;
 			}
 		}
-		i++;
-	}
-	return starts.map((s, i) => {
-		const end = i + 1 < starts.length ? starts[i + 1].start : segment.length;
-		const raw = segment.slice(s.valueStart, end).trim();
-		return {
-			axis: s.axis,
+		const valueStart = j;
+		// No value of its own: the next address follows at once
+		// ("MIRROR X Y" — both axes are valueless).
+		if (!hasEq && j > addrEnd && axisAt(j)) {
+			result.push({ axis: addr.axis, value: null, raw: '' });
+			i = j;
+			continue;
+		}
+		// Consume the value. It ends at whitespace, at the end of
+		// the segment, or — while it is still a plain numeric
+		// literal — directly at the next address.
+		let depth = 0;
+		let numeric = true;
+		let seenDigit = false;
+		let seenDot = false;
+		let k = valueStart;
+		while (k < n) {
+			const ch = segment[k];
+			if (ch === '[' || ch === '(') {
+				depth++;
+				numeric = false;
+				k++;
+				continue;
+			}
+			if (ch === ']' || ch === ')') {
+				depth = Math.max(0, depth - 1);
+				k++;
+				continue;
+			}
+			if (depth > 0) {
+				k++;
+				continue;
+			}
+			if (ch === ' ' || ch === '\t') {
+				break;
+			}
+			if (numeric) {
+				if (/[0-9]/.test(ch)) {
+					seenDigit = true;
+					k++;
+					continue;
+				}
+				if (ch === '.' && !seenDot) {
+					seenDot = true;
+					k++;
+					continue;
+				}
+				if ((ch === '+' || ch === '-') && k === valueStart) {
+					k++;
+					continue;
+				}
+				if (seenDigit && axisAt(k)) {
+					forceAddr = true;
+					break;
+				}
+				numeric = false;
+			}
+			k++;
+		}
+		const raw = segment.slice(valueStart, k).trim();
+		result.push({
+			axis: addr.axis,
 			value: NUMERIC_RE.test(raw) ? parseFloat(raw) : null,
 			raw
-		};
-	});
+		});
+		i = k;
+	}
+	return result;
 }
 
 // --- State replay ------------------------------------------------------
@@ -335,28 +423,31 @@ function transformDisplacement(frame, d) {
 	if (AXES.every((a) => d[a] === 0)) {
 		return zero;
 	}
-	if (!frame.rotationKnown || AXES.some((a) => frame.scale[a] === null)) {
+	if (!frame.rotationKnown) {
+		// An unknown rotation mixes every axis into every other.
 		return { X: null, Y: null, Z: null };
-	}
-	const factor = {};
-	for (const a of AXES) {
-		factor[a] = frame.scale[a] * (frame.mirror[a] ? -1 : 1);
 	}
 	const out = {};
 	for (let r = 0; r < 3; r++) {
 		const axis = AXES[r];
 		let sum = 0;
 		for (let c = 0; c < 3; c++) {
-			const m = frame.rotation[r * 3 + c] * factor[AXES[c]];
-			if (m === 0) {
+			const rot = frame.rotation[r * 3 + c];
+			if (rot === 0) {
 				continue;
 			}
 			const v = d[AXES[c]];
-			if (v === null) {
+			if (v === 0) {
+				// A zero displacement contributes nothing, however
+				// unknown that axis's scale may be.
+				continue;
+			}
+			const scale = frame.scale[AXES[c]];
+			if (scale === null || v === null) {
 				sum = null;
 				break;
 			}
-			sum += m * v;
+			sum += rot * scale * (frame.mirror[AXES[c]] ? -1 : 1) * v;
 		}
 		out[axis] = sum;
 	}

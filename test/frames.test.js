@@ -199,6 +199,30 @@ test('identifiers and bracketed expressions are values, not axes', () => {
 	assert.strictEqual(s2.translation.Y, 0);
 });
 
+test('G58/G59 inside labels and expressions are not commands', () => {
+	assert.strictEqual(at('P1G58: G0 X20').touched, false);
+	assert.strictEqual(at('G58_LOOP: G1 X20').touched, false);
+	const s = at('TRANS X=PART1G58X20');
+	// The X value is the (unknown) expression; no G58 command
+	// invents a coarse offset of 20.
+	assert.strictEqual(s.translation.X, null);
+	assert.strictEqual(s.coarse.X, null);
+});
+
+test('identifiers ending in digits hide no axis letters', () => {
+	const s = at('TRANS X=OFFSET1Y20');
+	assert.strictEqual(s.translation.X, null);
+	assert.strictEqual(s.translation.Y, 0);
+	// A trailing decimal point still ends a numeric literal.
+	const s2 = at('TRANS X10.Y20');
+	assertVec(s2.translation, 10, 20, 0);
+});
+
+test('an unknown scale only poisons axes it contributes to', () => {
+	const s = at('SCALE X=R1\nATRANS Y10');
+	assertVec(s.translation, 0, 10, 0);
+});
+
 test('the no-frame report still honors G53 suppression', () => {
 	const text = 'G54\nG53 G0 X0';
 	const report = formatFrameReport(at(text), 2);
