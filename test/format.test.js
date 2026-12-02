@@ -88,6 +88,25 @@ test('labels starting with one letter and digits are never split', () => {
 	assert.strictEqual(formatProgram('N10GOTOF N1END'), 'N10 GOTOF N1END');
 });
 
+test('short and keyword-shaped labels keep their spelling', () => {
+	assert.strictEqual(
+		formatProgram('N1A: G1X10\nGOTOB N1A'),
+		'N1A: G1 X10\nGOTOB N1A'
+	);
+	assert.strictEqual(formatProgram('N1A2: G1 X10'), 'N1A2: G1 X10');
+	assert.strictEqual(formatProgram('N1A_END: G1 X10'), 'N1A_END: G1 X10');
+	// The definition protects the name against the keyword rule.
+	assert.strictEqual(formatProgram('N1TRANS: G1 X10'), 'N1TRANS: G1 X10');
+	// A jump operand is one word even when its label is defined
+	// in another file (no definition in this document).
+	assert.strictEqual(formatProgram('GOTOB N1A2'), 'GOTOB N1A2');
+	// ... while compact addresses and glued keywords still split.
+	assert.strictEqual(
+		formatProgram('N10GOTOF N1A\nN1A: X10Y20'),
+		'N10 GOTOF N1A\nN1A: X10 Y20'
+	);
+});
+
 test('transfer-header directives are preserved verbatim', () => {
 	assert.strictEqual(formatProgram(';$PATH=/_N_WKS_DIR  '), ';$PATH=/_N_WKS_DIR  ');
 });

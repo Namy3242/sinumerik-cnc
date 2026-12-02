@@ -26,7 +26,11 @@
 //     and G58) and a fine component (set by ATRANS and G59), see
 //     section 2.12.4. G58 replaces the coarse value of the specified
 //     axes only, G59 replaces the fine value; neither touches the
-//     other frame components.
+//     other frame components. ATRANS is the exception: its values
+//     are offsets along the axes of the frame as it stands, so the
+//     stored fine translation changes by R · S · M · d — after
+//     ROT Z90, ATRANS X10 moves the origin in +Y, and after
+//     AMIRROR Z, ATRANS Z120 subtracts 120.
 //   - ASCALE multiplies the current scale factor (2.12.7).
 //   - AMIRROR toggles the mirroring of the specified axes (2.12.8);
 //     MIRROR without an axis deactivates mirroring (and, being a
@@ -181,7 +185,31 @@ function isIdentityMatrix(m) {
 // --- Frame command parsing -------------------------------------------
 
 const COMMAND_RE =
-	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b|\bG0*(58|59)\b/gi;
+	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b/gi;
+const G58_RE = /G0*(58|59)(?![0-9_])/g;
+
+/**
+ * True when the G58/G59 match at `index` in `codeLine` is a real
+ * command and not part of an identifier or a label definition.
+ * A real G58/G59 stands at the start of the block, after
+ * whitespace, or glued to the block number ("N10G59X5"); glued
+ * to anything else ("P1G58:", "X=PART1G58X20") it belongs to
+ * that identifier or expression. A word that is immediately
+ * followed by a colon is a label definition ("G58_LOOP:").
+ */
+function isG58Command(codeLine, index) {
+	if (index > 0) {
+		const before = codeLine.slice(0, index);
+		if (!/[ \t]$/.test(before) && !/(?:^|[ \t])N[0-9]+$/.test(before)) {
+			return false;
+		}
+	}
+	let end = index;
+	while (end < codeLine.length && /[A-Za-z0-9_]/.test(codeLine[end])) {
+		end++;
+	}
+	return codeLine[end] !== ':';
+}
 
 /**
  * Find the frame commands in one block (one line of code with
@@ -197,12 +225,25 @@ function findCommands(codeLine) {
 	let m;
 	while ((m = COMMAND_RE.exec(codeLine)) !== null) {
 		found.push({
-			command: m[1] ? m[1].toUpperCase() : `G${m[2]}`,
+			command: m[1].toUpperCase(),
 			start: m.index,
 			end: m.index + m[0].length,
 			segStart: m.index + m[0].length
 		});
 	}
+	G58_RE.lastIndex = 0;
+	while ((m = G58_RE.exec(codeLine)) !== null) {
+		if (!isG58Command(codeLine, m.index)) {
+			continue;
+		}
+		found.push({
+			command: `G${m[1]}`,
+			start: m.index,
+			end: m.index + m[0].length,
+			segStart: m.index + m[0].length
+		});
+	}
+	found.sort((a, b) => a.start - b.start);
 	for (let i = 0; i < found.length; i++) {
 		const segEnd = i + 1 < found.length ? found[i + 1].start : codeLine.length;
 		found[i].segment = codeLine.slice(found[i].segStart, segEnd);
@@ -219,27 +260,131 @@ const NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)$/;
  * A value is the number itself for a plain numeric literal, or null
  * when it is an expression or variable that the program text alone
  * cannot resolve. RPL is reported with axis 'RPL'.
+ *
+ * Only top-level addresses count: an axis letter that belongs to
+ * an identifier or a bracketed expression is part of the current
+ * value, never a new assignment — "X=OFFSET_X10" and
+ * "X=OFFSET1Y20" are each one unknown X, and the Y of
+ * "X=$AA_IM[Y]" does not touch the Y component. A value is
+ * consumed as a whole: a plain numeric literal may be followed
+ * directly by the next address (compact form "X10Y20",
+ * "X10.Y20"), while an identifier or expression runs to the
+ * next whitespace — its letters are never addresses.
  */
 function parseAssignments(segment) {
-	const starts = [];
-	const re = /(RPL|[XYZ])\s*=?/gi;
-	let m;
-	while ((m = re.exec(segment)) !== null) {
-		starts.push({
-			axis: m[1].toUpperCase(),
-			valueStart: re.lastIndex,
-			start: m.index
-		});
-	}
-	return starts.map((s, i) => {
-		const end = i + 1 < starts.length ? starts[i + 1].start : segment.length;
-		const raw = segment.slice(s.valueStart, end).trim();
-		return {
-			axis: s.axis,
+	const result = [];
+	const n = segment.length;
+	/** { axis, len } when an address (X/Y/Z/RPL) starts at `i`. */
+	const axisAt = (i) => {
+		if (
+			segment.slice(i, i + 3).toUpperCase() === 'RPL' &&
+			!/[A-Za-z_]/.test(segment[i + 3] || '')
+		) {
+			return { axis: 'RPL', len: 3 };
+		}
+		const ch = segment[i];
+		if (
+			(ch === 'X' || ch === 'Y' || ch === 'Z' ||
+				ch === 'x' || ch === 'y' || ch === 'z') &&
+			!/[A-Za-z_]/.test(segment[i + 1] || '')
+		) {
+			return { axis: ch.toUpperCase(), len: 1 };
+		}
+		return null;
+	};
+	let i = 0;
+	let forceAddr = false;
+	while (i < n) {
+		const prevOk =
+			i === 0 || segment[i - 1] === ' ' || segment[i - 1] === '\t' ||
+			segment[i - 1] === ')';
+		const addr = prevOk || forceAddr ? axisAt(i) : null;
+		forceAddr = false;
+		if (!addr) {
+			i++;
+			continue;
+		}
+		const addrEnd = i + addr.len;
+		let j = addrEnd;
+		while (segment[j] === ' ' || segment[j] === '\t') {
+			j++;
+		}
+		let hasEq = false;
+		if (segment[j] === '=') {
+			hasEq = true;
+			j++;
+			while (segment[j] === ' ' || segment[j] === '\t') {
+				j++;
+			}
+		}
+		const valueStart = j;
+		// No value of its own: the next address follows at once
+		// ("MIRROR X Y" — both axes are valueless).
+		if (!hasEq && j > addrEnd && axisAt(j)) {
+			result.push({ axis: addr.axis, value: null, raw: '' });
+			i = j;
+			continue;
+		}
+		// Consume the value. It ends at whitespace, at the end of
+		// the segment, or — while it is still a plain numeric
+		// literal — directly at the next address.
+		let depth = 0;
+		let numeric = true;
+		let seenDigit = false;
+		let seenDot = false;
+		let k = valueStart;
+		while (k < n) {
+			const ch = segment[k];
+			if (ch === '[' || ch === '(') {
+				depth++;
+				numeric = false;
+				k++;
+				continue;
+			}
+			if (ch === ']' || ch === ')') {
+				depth = Math.max(0, depth - 1);
+				k++;
+				continue;
+			}
+			if (depth > 0) {
+				k++;
+				continue;
+			}
+			if (ch === ' ' || ch === '\t') {
+				break;
+			}
+			if (numeric) {
+				if (/[0-9]/.test(ch)) {
+					seenDigit = true;
+					k++;
+					continue;
+				}
+				if (ch === '.' && !seenDot) {
+					seenDot = true;
+					k++;
+					continue;
+				}
+				if ((ch === '+' || ch === '-') && k === valueStart) {
+					k++;
+					continue;
+				}
+				if (seenDigit && axisAt(k)) {
+					forceAddr = true;
+					break;
+				}
+				numeric = false;
+			}
+			k++;
+		}
+		const raw = segment.slice(valueStart, k).trim();
+		result.push({
+			axis: addr.axis,
 			value: NUMERIC_RE.test(raw) ? parseFloat(raw) : null,
 			raw
-		};
-	});
+		});
+		i = k;
+	}
+	return result;
 }
 
 // --- State replay ------------------------------------------------------
@@ -261,6 +406,52 @@ function identityFrame() {
 
 function addValue(a, b) {
 	return a === null || b === null ? null : a + b;
+}
+
+/**
+ * Express a displacement programmed with ATRANS in base-frame
+ * coordinates. ATRANS values are offsets along the axes of the
+ * frame as it stands at that point — rotated, scaled and
+ * mirrored — so the stored (fine) translation changes by
+ * R · S · M · d (manual 2.12: after a SCALE, an ATRANS offset is
+ * scaled as well; after ROT Z90, ATRANS X10 moves the origin in
+ * +Y). A component that depends on an unknown rotation or scale
+ * becomes unknown (null).
+ */
+function transformDisplacement(frame, d) {
+	const zero = { X: 0, Y: 0, Z: 0 };
+	if (AXES.every((a) => d[a] === 0)) {
+		return zero;
+	}
+	if (!frame.rotationKnown) {
+		// An unknown rotation mixes every axis into every other.
+		return { X: null, Y: null, Z: null };
+	}
+	const out = {};
+	for (let r = 0; r < 3; r++) {
+		const axis = AXES[r];
+		let sum = 0;
+		for (let c = 0; c < 3; c++) {
+			const rot = frame.rotation[r * 3 + c];
+			if (rot === 0) {
+				continue;
+			}
+			const v = d[AXES[c]];
+			if (v === 0) {
+				// A zero displacement contributes nothing, however
+				// unknown that axis's scale may be.
+				continue;
+			}
+			const scale = frame.scale[AXES[c]];
+			if (scale === null || v === null) {
+				sum = null;
+				break;
+			}
+			sum += rot * scale * (frame.mirror[AXES[c]] ? -1 : 1) * v;
+		}
+		out[axis] = sum;
+	}
+	return out;
 }
 
 function mulValue(a, b) {
@@ -317,13 +508,23 @@ function applyCommand(frame, command, assigns, plane) {
 				}
 			}
 			break;
-		case 'ATRANS':
+		case 'ATRANS': {
+			const d = { X: 0, Y: 0, Z: 0 };
+			let any = false;
 			for (const a of assigns) {
 				if (a.axis !== 'RPL') {
-					frame.fine[a.axis] = addValue(frame.fine[a.axis], a.value);
+					d[a.axis] = a.value;
+					any = true;
+				}
+			}
+			if (any) {
+				const t = transformDisplacement(frame, d);
+				for (const axis of AXES) {
+					frame.fine[axis] = addValue(frame.fine[axis], t[axis]);
 				}
 			}
 			break;
+		}
 		case 'G58':
 			for (const a of assigns) {
 				if (a.axis !== 'RPL') {
@@ -635,6 +836,10 @@ function formatFrameReport(state, line) {
 	if (!state.touched) {
 		out.push('No programmable frame command (TRANS/ROT/SCALE/MIRROR …) appears up to this line.');
 		out.push('The workpiece coordinate system is the settable work offset as-is.');
+		if (state.suppressedHere) {
+			out.push('');
+			out.push('Note: this block contains G53/SUPA — the settable work offset is suppressed for this block only, so no offset applies here.');
+		}
 		return out.join('\n');
 	}
 	out.push('## Programmable frame ($P_PFRAME)');

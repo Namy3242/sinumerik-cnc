@@ -89,7 +89,12 @@ test('manual ROT example 2: ATRANS / AROT accumulate', () => {
 		'N60 ATRANS X5'
 	].join('\n');
 	const s = at(text);
-	assertVec(s.translation, 50, 10, 0);
+	// The final ATRANS X5 displaces along the rotated axes
+	// (frame chaining): +5 in X of the Y30-rotated frame is
+	// (5·cos30, 0, −5·sin30) in base coordinates.
+	assert.ok(Math.abs(s.translation.X - 49.33012701892219) < 1e-6);
+	assert.strictEqual(s.translation.Y, 10);
+	assert.ok(Math.abs(s.translation.Z - -2.5) < 1e-6);
 	assertRot(s, 0, 30, 0);
 });
 
@@ -151,7 +156,8 @@ test('manual MIRROR example 2: TRANS Z600, AMIRROR Z, ATRANS Z120', () => {
 		'N50 ATRANS Z120'
 	].join('\n');
 	const s = at(text);
-	assertVec(s.translation, 0, 0, 720);
+	// ATRANS Z120 displaces along the mirrored Z axis: 600 − 120.
+	assertVec(s.translation, 0, 0, 480);
 	assert.strictEqual(s.mirror.Z, true);
 });
 
@@ -168,6 +174,60 @@ test('manual G58/G59 example: totals X30 Y20 Z10', () => {
 	assertVec(s.coarse, 20, 10, 10);
 	assertVec(s.fine, 10, 10, 0);
 	assertVec(s.translation, 30, 20, 10);
+});
+
+test('ATRANS displaces along the rotated axes', () => {
+	const text = ['G17', 'ROT Z90', 'ATRANS X10'].join('\n');
+	const s = at(text);
+	assert.ok(Math.abs(s.translation.X) < 1e-6);
+	assert.ok(Math.abs(s.translation.Y - 10) < 1e-6);
+	assert.strictEqual(s.translation.Z, 0);
+});
+
+test('compact G58/G59 are recognized, G580 is not', () => {
+	const s = at('TRANS X1\nG58X20\nN10G59X5');
+	assertVec(s.coarse, 20, 0, 0);
+	assertVec(s.fine, 5, 0, 0);
+	assert.strictEqual(at('G580 X5').touched, false);
+});
+
+test('identifiers and bracketed expressions are values, not axes', () => {
+	const s1 = at('TRANS X=OFFSET_X10');
+	assert.strictEqual(s1.translation.X, null);
+	const s2 = at('TRANS X=$AA_IM[Y]');
+	assert.strictEqual(s2.translation.X, null);
+	assert.strictEqual(s2.translation.Y, 0);
+});
+
+test('G58/G59 inside labels and expressions are not commands', () => {
+	assert.strictEqual(at('P1G58: G0 X20').touched, false);
+	assert.strictEqual(at('G58_LOOP: G1 X20').touched, false);
+	const s = at('TRANS X=PART1G58X20');
+	// The X value is the (unknown) expression; no G58 command
+	// invents a coarse offset of 20.
+	assert.strictEqual(s.translation.X, null);
+	assert.strictEqual(s.coarse.X, null);
+});
+
+test('identifiers ending in digits hide no axis letters', () => {
+	const s = at('TRANS X=OFFSET1Y20');
+	assert.strictEqual(s.translation.X, null);
+	assert.strictEqual(s.translation.Y, 0);
+	// A trailing decimal point still ends a numeric literal.
+	const s2 = at('TRANS X10.Y20');
+	assertVec(s2.translation, 10, 20, 0);
+});
+
+test('an unknown scale only poisons axes it contributes to', () => {
+	const s = at('SCALE X=R1\nATRANS Y10');
+	assertVec(s.translation, 0, 10, 0);
+});
+
+test('the no-frame report still honors G53 suppression', () => {
+	const text = 'G54\nG53 G0 X0';
+	const report = formatFrameReport(at(text), 2);
+	assert.ok(report.includes('settable work offset as-is'));
+	assert.ok(report.includes('suppressed for this block only'));
 });
 
 test('G58/G59 do not touch rotation, scaling or mirroring', () => {

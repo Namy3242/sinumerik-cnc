@@ -106,7 +106,11 @@ function parseArgs(code, openParen) {
 
 /**
  * The [start, end) spans of the double-quoted strings in `code`
- * (quotes included). Strings do not span lines.
+ * (quotes included). Strings do not span lines. An unterminated
+ * string (a line still being typed, e.g. MSG("GOTOB N100) still
+ * counts as a span, running to the end of its line or to EOF —
+ * the same treatment stripComments and blankStrings give it —
+ * so its contents are never mistaken for code.
  */
 function stringSpans(code) {
 	const spans = [];
@@ -114,7 +118,10 @@ function stringSpans(code) {
 	for (let i = 0; i < code.length; i++) {
 		const ch = code[i];
 		if (ch === '\n') {
-			start = -1;
+			if (start !== -1) {
+				spans.push([start, i]);
+				start = -1;
+			}
 			continue;
 		}
 		if (ch === '"') {
@@ -125,6 +132,9 @@ function stringSpans(code) {
 				start = -1;
 			}
 		}
+	}
+	if (start !== -1) {
+		spans.push([start, code.length]);
 	}
 	return spans;
 }

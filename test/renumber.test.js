@@ -39,8 +39,36 @@ test('the compact form keeps the code attached to the new number', () => {
 test('an N-label definition is a jump target, not a block number', () => {
 	const input = 'N5 G1 X1\nN10: G1 X2\nGOTOB N10';
 	const { text, count } = renumberBlocks(input);
-	assert.strictEqual(text, 'N10 G1 X1\nN10: G1 X2\nGOTOB N10');
+	// The block must not be assigned N10: that number spells the
+	// label, and the jump binds to the label.
+	assert.strictEqual(text, 'N20 G1 X1\nN10: G1 X2\nGOTOB N10');
 	assert.strictEqual(count, 1);
+});
+
+test('a new number never captures a jump that binds to a label', () => {
+	const input = 'N10: G1 X0\nN100 G1 X1\nGOTOB N100';
+	const { text } = renumberBlocks(input);
+	assert.strictEqual(text, 'N10: G1 X0\nN20 G1 X1\nGOTOB N20');
+});
+
+test('an N-form target binds only to its exact label spelling', () => {
+	const input = 'N0100: G1 X0\nN100 G1 X1\nGOTOB N0100';
+	const { text } = renumberBlocks(input);
+	assert.strictEqual(text, 'N0100: G1 X0\nN10 G1 X1\nGOTOB N0100');
+	// A bare number is a block number even when a like-spelled
+	// label exists.
+	const bare = 'N100: G1 X0\nN100 G1 X1\nGOTOB 100';
+	assert.strictEqual(
+		renumberBlocks(bare).text,
+		'N100: G1 X0\nN10 G1 X1\nGOTOB 10'
+	);
+});
+
+test('an unterminated string is not code (manual typing state)', () => {
+	const input = 'N100 G1 X1\nMSG("GOTOB N100';
+	const { text, references } = renumberBlocks(input);
+	assert.strictEqual(text, 'N10 G1 X1\nMSG("GOTOB N100');
+	assert.strictEqual(references, 0);
 });
 
 test('named labels and N-words later in a block are untouched', () => {

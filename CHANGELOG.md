@@ -6,6 +6,42 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.10.4]
+
+Fixes from code review (Copilot reviews of PRs #11, #12, #18
+and #20, which arrived after those PRs had merged):
+
+- Formatter: label definitions are collected from the whole
+  document and protected, and a jump (GOTOF/GOTOB/GOTO/GOTOC)
+  or REPEAT operand is always one word, so short or
+  keyword-shaped labels (`N1A:`, `N1A2`, `N1TRANS:`) keep
+  their spelling; a lone letter after an address value now
+  splits only when a value follows it.
+- Renumber: new block numbers are never assigned a value that
+  spells a defined label (`N10:`), which would capture jumps
+  rewritten to it. An N-form jump target binds only to its
+  exact label spelling (`N0100` is not `N100`); a bare number
+  is always a block number.
+- Parser: an unterminated string (a line still being typed)
+  now counts as a string span to the end of its line, so its
+  contents are not mistaken for code by the cycle hints or
+  the renumber masking.
+- Undefined-subprogram warnings: built-in commands verified
+  against the manual (DIAMON/DIAMOF/DIAM90 and axis forms,
+  DIAMCYCOF, TRAORI, TRAFOOF, DISPLOF/DISPLON, SBLOF/SBLON)
+  no longer warn, program header lines (`%_N_MAIN_MPF`) are
+  skipped, and the first diagnostics pass now re-runs when
+  the initial workspace index build completes.
+- Frame state: ATRANS displacements are composed through
+  the current rotation, scaling and mirroring (ROT Z90 then
+  ATRANS X10 moves the origin in +Y; the manual's mirrored
+  example now totals Z480, not Z720). Compact G58/G59
+  (`G58X20`, `N10G59X5`) are recognized. Frame assignment
+  parsing no longer mistakes identifiers or bracketed
+  expressions for axis addresses (`TRANS X=OFFSET_X10`,
+  `TRANS X=$AA_IM[Y]`). The frame report now mentions
+  G53/SUPA suppression also when no frame was programmed.
+
 ## [0.10.3]
 
 Fix from code review (Copilot review of PR #19):
