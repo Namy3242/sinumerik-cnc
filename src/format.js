@@ -15,7 +15,11 @@
 //    follows a closing parenthesis or quote, or where it follows
 //    the numeric value of a single-letter address (X10, G54) —
 //    identifiers that contain digits (PART1LEN) are single words
-//    and are never split.
+//    and are never split. Label definitions are collected from
+//    the whole document first and protected wherever they start
+//    a word, and the operand of a jump (GOTOF/GOTOB/GOTO/GOTOC)
+//    or REPEAT is always one word, so labels such as N1A keep
+//    their spelling.
 //    Everything else stays glued: expressions ("X=R1+2"), cycle
 //    calls with their argument lists ("CYCLE81(10,5,3)"), labels
 //    ("N10:", "START:") and assignments are single atoms.
@@ -47,16 +51,30 @@ const ADDRESS_FOLLOW_KEYWORDS = new Set([
 	'SCALE', 'ASCALE', 'MIRROR', 'AMIRROR'
 ]);
 
+// Keywords whose next word is a jump target or label name. That
+// word is an identifier, never a sequence of addresses, so it is
+// consumed whole: "GOTOB N1A" must not become "GOTOB N1 A".
+const JUMP_WORDS = new Set(['GOTO', 'GOTOF', 'GOTOB', 'GOTOC', 'REPEAT']);
+
+const isWordChar = (ch) => /[A-Za-z0-9_]/.test(ch);
+
 /**
  * Split a block (one line, comment already removed) into atoms.
  * Strings are consumed whole into the current atom.
+ *
+ * `protectedNames` (optional) lists the label names defined in
+ * the document (uppercase, longest first): wherever one of them
+ * starts an atom it is consumed whole, so a label definition
+ * ("N1A:") and its uses keep their exact spelling.
  */
-function splitAtoms(code) {
+function splitAtoms(code, protectedNames) {
 	const atoms = [];
 	let current = '';
+	let protectOperand = false;
 	const flush = () => {
 		if (current !== '') {
 			atoms.push(current);
+			protectOperand = JUMP_WORDS.has(current.toUpperCase());
 			current = '';
 		}
 	};
@@ -75,6 +93,39 @@ function splitAtoms(code) {
 			i = end;
 			continue;
 		}
+		if (current === '' && protectOperand) {
+			protectOperand = false;
+			if (isWordChar(ch)) {
+				// The jump target / label operand: one identifier,
+				// consumed without any address splitting.
+				let end = i;
+				while (end < code.length && isWordChar(code[end])) {
+					end++;
+				}
+				current = code.slice(i, end);
+				i = end;
+				continue;
+			}
+		}
+		if (current === '' && protectedNames) {
+			let consumed = false;
+			for (const name of protectedNames) {
+				if (code.slice(i, i + name.length).toUpperCase() !== name) {
+					continue;
+				}
+				const after = code[i + name.length];
+				if (after !== undefined && isWordChar(after)) {
+					continue;
+				}
+				current = code.slice(i, i + name.length);
+				i += name.length;
+				consumed = true;
+				break;
+			}
+			if (consumed) {
+				continue;
+			}
+		}
 		if (isLetter(ch) && current !== '') {
 			const last = current[current.length - 1];
 			if (last === ')' || last === '"') {
@@ -84,17 +135,22 @@ function splitAtoms(code) {
 				// The atom so far is a single-letter address with
 				// a numeric value (X10, G54, S2000). What follows
 				// decides whether the value ends here: a lone
-				// letter starts the next address (X10Y20) and a
-				// known keyword may be glued on (N10GOTOF), but a
-				// longer letter run means the digits belong to an
-				// identifier — the label N1END, PART1LEN — which
-				// is one word and is never split.
+				// letter followed by a value starts the next
+				// address (X10Y20), and a known keyword may be
+				// glued on (N10GOTOF). Anything else — a longer
+				// letter run (the label N1END, PART1LEN), or a
+				// lone letter with no value after it (the label
+				// N1A) — means the digits belong to an identifier,
+				// which is one word and is never split.
 				let runEnd = i;
 				while (runEnd < code.length && isLetter(code[runEnd])) {
 					runEnd++;
 				}
 				const run = code.slice(i, runEnd);
-				if (run.length === 1 ||
+				const after = code[runEnd];
+				const valueFollows =
+					after !== undefined && /[0-9.+\-(]/.test(after);
+				if ((run.length === 1 && valueFollows) ||
 					ADDRESS_FOLLOW_KEYWORDS.has(run.toUpperCase())) {
 					flush();
 				}
@@ -167,7 +223,10 @@ function formatLine(line, options) {
 	const semi = commentStart(body);
 	const codePart = semi === -1 ? body : body.slice(0, semi);
 	const commentPart = semi === -1 ? null : body.slice(semi + 1);
-	let atoms = splitAtoms(codePart.replace(/[ \t]+$/, ''));
+	let atoms = splitAtoms(
+		codePart.replace(/[ \t]+$/, ''),
+		options.protectedNames
+	);
 	if (options.uppercase) {
 		atoms = atoms.map(uppercaseAtom);
 	}
@@ -198,6 +257,23 @@ function formatProgram(text, options) {
 	const lines = source.split(/\r\n|\n/);
 	if (trailingEol) {
 		lines.pop();
+	}
+	// Label definitions anywhere in the document ("N1A:", "LOOP:")
+	// protect their name everywhere it starts a word, so neither
+	// the definition nor a jump to it is ever split apart.
+	const labelNames = new Set();
+	for (const line of lines) {
+		const semi = commentStart(line);
+		const codePart = semi === -1 ? line : line.slice(0, semi);
+		const m = /^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*:/.exec(codePart);
+		if (m) {
+			labelNames.add(m[1].toUpperCase());
+		}
+	}
+	if (labelNames.size > 0) {
+		formatOptions.protectedNames = [...labelNames].sort(
+			(a, b) => b.length - a.length
+		);
 	}
 	const formatted = lines.map((line) => formatLine(line, formatOptions));
 	return formatted.join(eol) + (trailingEol ? eol : '');

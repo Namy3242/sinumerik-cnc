@@ -122,7 +122,14 @@ const NEVER_SUBPROGRAM = new Set([
 	'MSG', 'STOPRE', 'RET',
 	'TRANS', 'ATRANS', 'ROT', 'AROT',
 	'SCALE', 'ASCALE', 'MIRROR', 'AMIRROR',
-	'SUPA'
+	'SUPA',
+	// Built-in commands verified against the manual: diameter
+	// programming (2.8.4.6/2.8.4.7), transformations (3.9.1.3,
+	// 3.9.11) and block display/suppression control (3.2.2.5,
+	// 3.2.2.6).
+	'DIAMON', 'DIAMOF', 'DIAM90', 'DIAMONA', 'DIAMOFA', 'DIAM90A',
+	'DIAMCYCOF', 'TRAORI', 'TRAFOOF',
+	'DISPLOF', 'DISPLON', 'SBLOF', 'SBLON'
 ]);
 
 /**
@@ -156,6 +163,11 @@ function collectSubprogramCalls(text) {
 	const code = blankStrings(stripComments(text));
 	const calls = [];
 	for (const line of splitLines(code)) {
+		// A program header line ("%_N_MAIN_MPF") names the file
+		// itself; it is not a call.
+		if (/^[ \t]*%/.test(line.content)) {
+			continue;
+		}
 		const words = lineWords(line);
 		for (let i = 0; i < words.length; i++) {
 			const w = words[i];

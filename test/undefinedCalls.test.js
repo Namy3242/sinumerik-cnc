@@ -91,6 +91,29 @@ test('block-start keywords and codes are not subprogram calls', () => {
 	assert.deepStrictEqual(checkUndefinedSubprograms(text, none), []);
 });
 
+test('built-in commands are not subprogram calls (manual)', () => {
+	const text = [
+		'DIAMON',
+		'DIAMOF',
+		'DIAM90',
+		'TRAORI(1)',
+		'TRAFOOF',
+		'DISPLOF',
+		'DISPLON',
+		'SBLOF',
+		'SBLON'
+	].join('\n');
+	assert.deepStrictEqual(checkUndefinedSubprograms(text, none), []);
+});
+
+test('a program header line is not a call', () => {
+	const text = '%_N_MAIN_MPF\nN10 FOO';
+	assert.deepStrictEqual(
+		names(checkUndefinedSubprograms(text, none)),
+		['FOO']
+	);
+});
+
 test('jump targets and assignments are not calls', () => {
 	const text = 'GOTOF TARGET\nMYVAR=5\nTARGET:\nM30';
 	assert.deepStrictEqual(checkUndefinedSubprograms(text, none), []);

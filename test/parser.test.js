@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { CYCLES } = require('../src/cycles');
-const { stripComments, parseCycleCalls, signature } = require('../src/parser');
+const { stripComments, parseCycleCalls, signature, stringSpans } = require('../src/parser');
 
 test('dictionary contains the cycles verified against the manual', () => {
 	// 49 cycles, from section 3.23 of the SINUMERIK ONE
@@ -169,6 +169,14 @@ test('a cycle name inside a string is not a call', () => {
 	const real = parseCycleCalls('MSG("DRILL")\nCYCLE81(1,2,3,4,5)', CYCLES);
 	assert.strictEqual(real.length, 1);
 	assert.strictEqual(real[0].name, 'CYCLE81');
+});
+
+test('an unterminated string still hides its contents', () => {
+	assert.deepStrictEqual(parseCycleCalls('MSG("POCKET3(1,2)', CYCLES), []);
+	assert.deepStrictEqual(
+		stringSpans('MSG("GOTOB N100'),
+		[[4, 15]]
+	);
 });
 
 test('stripComments preserves length and removes comment text', () => {

@@ -28,8 +28,11 @@
 //
 // - The reference keeps its form: "GOTOB N100" becomes
 //   "GOTOB N<new>", a bare "GOTOB 100" becomes "GOTOB <new>".
-// - A reference whose target name is also defined as a label
-//   ("N100:" exists) binds to the label and is left alone.
+// - An N-form reference whose exact spelling is also defined
+//   as a label ("N100:" exists) binds to the label and is left
+//   alone; a bare number is always a block number. New numbers
+//   are never assigned a value that spells a label, so a
+//   rewritten reference cannot be captured by a label either.
 // - References in comments and strings are not references and
 //   are left alone.
 // - If the same old number appears on several blocks (already a
@@ -103,6 +106,17 @@ function renumberBlocks(text, options) {
 			labels.add(labelMatch[1].toUpperCase());
 		}
 	}
+	// Numbers that spell a label ("N100" for the label "N100:")
+	// are reserved: assigning one to a block would capture every
+	// reference that is rewritten to it, because a reference
+	// naming a label binds to the label (see the header comment).
+	const labelNumbers = new Set();
+	for (const label of labels) {
+		const lm = /^N([0-9]+)$/.exec(label);
+		if (lm) {
+			labelNumbers.add(parseInt(lm[1], 10));
+		}
+	}
 
 	// Scan: decide each in-range block's new number and build the
 	// old -> new mapping (for duplicates the mapping keeps the
@@ -121,6 +135,9 @@ function renumberBlocks(text, options) {
 			return null;
 		}
 		const oldNum = parseInt(m[2], 10);
+		while (labelNumbers.has(next)) {
+			next += step;
+		}
 		const newNum = next;
 		if (!mapping.has(oldNum)) {
 			mapping.set(oldNum, newNum);
@@ -150,8 +167,16 @@ function renumberBlocks(text, options) {
 			while ((m = JUMP_REF.exec(masked)) !== null) {
 				const target = m[3];
 				const hasN = /^[Nn]/.test(target);
+				// An N-form target names a label when its exact
+				// spelling (case aside) is defined as one — label
+				// names are identifiers, so "N0100" and "N100"
+				// are different names. A bare number is always a
+				// block number, never an N-prefixed label.
+				if (hasN && labels.has(target.toUpperCase())) {
+					continue;
+				}
 				const num = parseInt(hasN ? target.slice(1) : target, 10);
-				if (labels.has(`N${num}`) || !mapping.has(num)) {
+				if (!mapping.has(num)) {
 					continue;
 				}
 				const replacement = hasN

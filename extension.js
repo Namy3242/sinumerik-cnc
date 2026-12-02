@@ -360,7 +360,11 @@ function activate(context) {
 			}
 		}
 	};
-	void rebuildWorkspaceIndex();
+	// Refresh the diagnostics once the initial build lands: when
+	// every open document came from findFiles, no file event fires
+	// for them, so without this the first diagnostics pass would
+	// keep its (index-less) warnings until the next edit.
+	void rebuildWorkspaceIndex().then(() => onIndexChanged());
 
 	const indexWatcher = vscode.workspace.createFileSystemWatcher(TARGET_GLOB);
 	indexWatcher.onDidCreate((uri) => void indexFromDisk(uri));

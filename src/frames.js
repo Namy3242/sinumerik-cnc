@@ -26,7 +26,11 @@
 //     and G58) and a fine component (set by ATRANS and G59), see
 //     section 2.12.4. G58 replaces the coarse value of the specified
 //     axes only, G59 replaces the fine value; neither touches the
-//     other frame components.
+//     other frame components. ATRANS is the exception: its values
+//     are offsets along the axes of the frame as it stands, so the
+//     stored fine translation changes by R · S · M · d — after
+//     ROT Z90, ATRANS X10 moves the origin in +Y, and after
+//     AMIRROR Z, ATRANS Z120 subtracts 120.
 //   - ASCALE multiplies the current scale factor (2.12.7).
 //   - AMIRROR toggles the mirroring of the specified axes (2.12.8);
 //     MIRROR without an axis deactivates mirroring (and, being a
@@ -181,7 +185,7 @@ function isIdentityMatrix(m) {
 // --- Frame command parsing -------------------------------------------
 
 const COMMAND_RE =
-	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b|\bG0*(58|59)\b/gi;
+	/\b(ATRANS|TRANS|AROT|ROT|ASCALE|SCALE|AMIRROR|MIRROR)\b|(?<![A-Za-z_])G0*(58|59)(?![0-9])/gi;
 
 /**
  * Find the frame commands in one block (one line of code with
@@ -219,17 +223,70 @@ const NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)$/;
  * A value is the number itself for a plain numeric literal, or null
  * when it is an expression or variable that the program text alone
  * cannot resolve. RPL is reported with axis 'RPL'.
+ *
+ * Only top-level addresses count: an axis letter that belongs to
+ * an identifier or a bracketed expression is part of the current
+ * value, never a new assignment — "X=OFFSET_X10" is one unknown
+ * X, and the Y of "X=$AA_IM[Y]" does not touch the Y component.
+ * An address starts at the segment start or after whitespace, a
+ * digit (compact form "X10Y20") or a closing parenthesis, and is
+ * not followed by another letter (that would be an identifier).
  */
 function parseAssignments(segment) {
 	const starts = [];
-	const re = /(RPL|[XYZ])\s*=?/gi;
-	let m;
-	while ((m = re.exec(segment)) !== null) {
-		starts.push({
-			axis: m[1].toUpperCase(),
-			valueStart: re.lastIndex,
-			start: m.index
-		});
+	const isDigitCh = (ch) => /[0-9]/.test(ch);
+	let depth = 0;
+	let i = 0;
+	while (i < segment.length) {
+		const ch = segment[i];
+		if (ch === '[' || ch === '(') {
+			depth++;
+			i++;
+			continue;
+		}
+		if (ch === ']' || ch === ')') {
+			depth = Math.max(0, depth - 1);
+			i++;
+			continue;
+		}
+		if (depth === 0) {
+			const prev = i > 0 ? segment[i - 1] : '';
+			const prevOk =
+				i === 0 || prev === ' ' || prev === '\t' || isDigitCh(prev) || prev === ')';
+			if (prevOk) {
+				let axis = null;
+				let addrLen = 0;
+				const three = segment.slice(i, i + 3).toUpperCase();
+				const afterThree = segment[i + 3] || '';
+				if (three === 'RPL' && !/[A-Za-z_]/.test(afterThree)) {
+					axis = 'RPL';
+					addrLen = 3;
+				} else if (
+					(ch === 'X' || ch === 'Y' || ch === 'Z' ||
+						ch === 'x' || ch === 'y' || ch === 'z') &&
+					!/[A-Za-z_]/.test(segment[i + 1] || '')
+				) {
+					axis = ch.toUpperCase();
+					addrLen = 1;
+				}
+				if (axis !== null) {
+					let j = i + addrLen;
+					while (segment[j] === ' ' || segment[j] === '\t') {
+						j++;
+					}
+					if (segment[j] === '=') {
+						j++;
+						while (segment[j] === ' ' || segment[j] === '\t') {
+							j++;
+						}
+					}
+					starts.push({ axis, valueStart: j, start: i });
+					i = j;
+					continue;
+				}
+			}
+		}
+		i++;
 	}
 	return starts.map((s, i) => {
 		const end = i + 1 < starts.length ? starts[i + 1].start : segment.length;
@@ -261,6 +318,49 @@ function identityFrame() {
 
 function addValue(a, b) {
 	return a === null || b === null ? null : a + b;
+}
+
+/**
+ * Express a displacement programmed with ATRANS in base-frame
+ * coordinates. ATRANS values are offsets along the axes of the
+ * frame as it stands at that point — rotated, scaled and
+ * mirrored — so the stored (fine) translation changes by
+ * R · S · M · d (manual 2.12: after a SCALE, an ATRANS offset is
+ * scaled as well; after ROT Z90, ATRANS X10 moves the origin in
+ * +Y). A component that depends on an unknown rotation or scale
+ * becomes unknown (null).
+ */
+function transformDisplacement(frame, d) {
+	const zero = { X: 0, Y: 0, Z: 0 };
+	if (AXES.every((a) => d[a] === 0)) {
+		return zero;
+	}
+	if (!frame.rotationKnown || AXES.some((a) => frame.scale[a] === null)) {
+		return { X: null, Y: null, Z: null };
+	}
+	const factor = {};
+	for (const a of AXES) {
+		factor[a] = frame.scale[a] * (frame.mirror[a] ? -1 : 1);
+	}
+	const out = {};
+	for (let r = 0; r < 3; r++) {
+		const axis = AXES[r];
+		let sum = 0;
+		for (let c = 0; c < 3; c++) {
+			const m = frame.rotation[r * 3 + c] * factor[AXES[c]];
+			if (m === 0) {
+				continue;
+			}
+			const v = d[AXES[c]];
+			if (v === null) {
+				sum = null;
+				break;
+			}
+			sum += m * v;
+		}
+		out[axis] = sum;
+	}
+	return out;
 }
 
 function mulValue(a, b) {
@@ -317,13 +417,23 @@ function applyCommand(frame, command, assigns, plane) {
 				}
 			}
 			break;
-		case 'ATRANS':
+		case 'ATRANS': {
+			const d = { X: 0, Y: 0, Z: 0 };
+			let any = false;
 			for (const a of assigns) {
 				if (a.axis !== 'RPL') {
-					frame.fine[a.axis] = addValue(frame.fine[a.axis], a.value);
+					d[a.axis] = a.value;
+					any = true;
+				}
+			}
+			if (any) {
+				const t = transformDisplacement(frame, d);
+				for (const axis of AXES) {
+					frame.fine[axis] = addValue(frame.fine[axis], t[axis]);
 				}
 			}
 			break;
+		}
 		case 'G58':
 			for (const a of assigns) {
 				if (a.axis !== 'RPL') {
@@ -635,6 +745,10 @@ function formatFrameReport(state, line) {
 	if (!state.touched) {
 		out.push('No programmable frame command (TRANS/ROT/SCALE/MIRROR …) appears up to this line.');
 		out.push('The workpiece coordinate system is the settable work offset as-is.');
+		if (state.suppressedHere) {
+			out.push('');
+			out.push('Note: this block contains G53/SUPA — the settable work offset is suppressed for this block only, so no offset applies here.');
+		}
 		return out.join('\n');
 	}
 	out.push('## Programmable frame ($P_PFRAME)');

@@ -255,6 +255,21 @@ move through the values that need editing.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.10.4
+
+Review fixes across the formatter (label definitions and jump
+operands are protected, e.g. `N1A:`), renumbering (new numbers
+never spell a label; `N0100` binds only to its exact label),
+the parser (unterminated strings count as strings), the
+undefined-subprogram warnings (manual-verified built-ins such
+as DIAMON and TRAORI no longer warn; `%`-header lines are
+skipped; first diagnostics re-run after the initial index
+build), and the frame state (ATRANS is composed through the
+current rotation/scale/mirror, compact `G58X20` is
+recognized, expression values are no longer misread as axis
+assignments, and the report notes G53/SUPA suppression even
+without a frame).
+
 ### 0.10.3
 
 Formatter review fix: labels and jump targets that begin with
