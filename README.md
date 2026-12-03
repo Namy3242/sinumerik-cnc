@@ -196,6 +196,30 @@ one, the edge most recently programmed is still in effect and is
 shown. Tools mentioned only in comments, message strings or
 `DEFINE` statements are not selections and are left out.
 
+### Machining time estimate
+
+The command **SINUMERIK: Estimate Machining Time** walks the
+program with a position interpreter (G0/G1/G2/G3 including
+helical arcs, G90/G91, G17/G18/G19, G94/G95 feed, programmable
+frames and DIAMON/DIAM90 diameter programming) and opens a
+report: the estimated total time with a breakdown into cutting,
+rapid traverse, dwell (G4) and tool changes, plus a per-tool
+breakdown. Rapid moves are priced with the setting
+`sinumerik.estimate.rapidRate` (mm/min, default 30000) and tool
+changes with `sinumerik.estimate.toolChangeSeconds` (default
+8 s).
+
+This is a Tier 1 estimate — programmed distance ÷ feed rate.
+Acceleration and deceleration are not modeled, so short moves
+and rapid-heavy programs will run longer in reality. Just as
+importantly, the report states its **coverage**: blocks the
+interpreter cannot read statically — technology cycles,
+subprogram calls, R-parameter expressions, unsupported motion
+commands — are counted by kind with their line numbers and are
+**excluded** from the estimate, never silently skipped. Modes
+the program never sets (G90/G91, plane, feed mode) are assumed
+and declared in the report.
+
 ### Renumber block numbers
 
 The command **SINUMERIK: Renumber Block Numbers** renumbers the
@@ -257,6 +281,15 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.12.0
+
+Added the Estimate Machining Time command: a Tier 1 estimate
+(programmed distance ÷ feed, plus dwell and tool changes) with
+a per-tool breakdown and an explicit coverage report — blocks
+that cannot be interpreted (cycles, subprogram calls,
+expressions) are counted by kind and excluded, never silently
+skipped.
 
 ### 0.11.0
 

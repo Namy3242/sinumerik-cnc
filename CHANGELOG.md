@@ -6,6 +6,25 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.12.0]
+
+- Machining time estimate: the new command **SINUMERIK:
+  Estimate Machining Time** interprets the program's explicit
+  moves (G0/G1/G2/G3 incl. helical arcs, G90/G91, G17/G18/G19,
+  G94/G95, programmable frames via the existing frame engine,
+  DIAMON/DIAM90 diameter programming) and reports a Tier 1
+  estimate — distance ÷ feed, plus G4 dwell and tool changes
+  (settings `sinumerik.estimate.rapidRate`,
+  `sinumerik.estimate.toolChangeSeconds`) — with a per-tool
+  breakdown. No acceleration model in this tier. Blocks that
+  cannot be interpreted statically (technology cycles,
+  subprogram calls, R-parameter/variable expressions,
+  unsupported motion commands, arcs without a resolvable
+  center, moves under unknown frame transforms) are counted
+  by kind with line numbers and excluded from the estimate;
+  the report states the coverage percentage and declares any
+  assumed defaults (G90/G17/G94).
+
 ## [0.11.0]
 
 - Signature help for cycle calls: while a call is being typed,
