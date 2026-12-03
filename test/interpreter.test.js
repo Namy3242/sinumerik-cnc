@@ -561,3 +561,93 @@ test('a helical arc with an unknown normal-axis start is uninterpreted', () => {
 	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
 	approx(r.feedDistance, 0);
 });
+
+// --- Regression tests: Copilot review of PR #26 (v0.12.2) -------------
+
+test('scanner: a function-call suffix belongs to the expression (SIN(X10))', () => {
+	const addrs = scanBlockWords('G1 X=SIN(X10) F600').filter(
+		(t) => t.type === 'addr'
+	);
+	assert.deepStrictEqual(
+		addrs.map((t) => t.letter),
+		['X', 'F']
+	);
+	assert.strictEqual(addrs[0].literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X=SIN(X10) F600');
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+	approx(r.feedDistance, 0);
+});
+
+test('scanner: an indexed system variable is one expression ($AA_IM[X10])', () => {
+	const addrs = scanBlockWords('G1 X=$AA_IM[X10] F600').filter(
+		(t) => t.type === 'addr'
+	);
+	assert.deepStrictEqual(
+		addrs.map((t) => t.letter),
+		['X', 'F']
+	);
+	assert.strictEqual(addrs[0].literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X=$AA_IM[X10] F600');
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+	approx(r.feedDistance, 0);
+});
+
+test('an unknown SCALE on one axis leaves independent axes rebased', () => {
+	const text = [
+		'G0 X0 Y0',
+		'SCALE X=R1', // X scale unknown; Y is not touched by it
+		'G1 X10 F600', // unmeasurable under the unknown scale
+		'SCALE', // frame reset: Y must still know its start
+		'G1 Y10'
+	].join('\n');
+	const r = interpretProgram(text);
+	approx(r.feedDistance, 10);
+	assert.strictEqual(r.endPosition.Y, 10);
+	assert.strictEqual(r.endPosition.X, null); // 10 × unknown scale
+});
+
+test('a rotation rebase derives an axis from a known perpendicular axis', () => {
+	const text = ['G0 X10', 'ROT Z90', 'G1 Y10 F600'].join('\n');
+	const r = interpretProgram(text);
+	// Old Y was never established, but new Y is -10 from old X
+	// alone, so the move to Y10 measures 20 mm.
+	approx(r.feedDistance, 20);
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('an MCALL execution pending at end of program is counted', () => {
+	const body = ['G0 X0 Y0', 'MCALL HELPER', 'G1 X10 F600'];
+	const eof = interpretProgram(body.join('\n'));
+	const m30 = interpretProgram([...body, 'M30'].join('\n'));
+	const blank = interpretProgram([...body, '', ''].join('\n'));
+	assert.strictEqual(eof.uninterpretedByKind.subprogram, 2);
+	assert.strictEqual(m30.uninterpretedByKind.subprogram, 2);
+	assert.strictEqual(blank.uninterpretedByKind.subprogram, 2);
+	// The execution invalidates the position even at EOF.
+	assert.strictEqual(eof.endPosition.X, null);
+});
+
+test('a center-only full circle re-runs a modal call (MCALL)', () => {
+	const text = [
+		'G0 X10 Y0',
+		'MCALL HELPER', // definition: 1 call
+		'G2 I-10 J0 F600', // full circle: traverses, HELPER runs: +1
+		'MCALL'
+	].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind.subprogram, 2);
+	approx(r.feedDistance, 2 * Math.PI * 10);
+});
+
+test('DIAM90: a G91 radius increment updates the diameter-stored X', () => {
+	const text = [
+		'G90 G94 G18',
+		'DIAM90',
+		'G0 X100 Z0',
+		'G91 G1 X10 F600', // radius increment: 10 mm travel, stored X -> 120
+		'G90 X100' // diameter 120 -> 100: another 10 mm
+	].join('\n');
+	const r = interpretProgram(text);
+	approx(r.feedDistance, 20);
+	assert.strictEqual(r.endPosition.X, 100);
+});

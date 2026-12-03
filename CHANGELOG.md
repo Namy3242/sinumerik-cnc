@@ -41,6 +41,22 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - Signature help: counting the active argument now walks the
   document's string spans linearly instead of restarting the
   span search for every character (no behavior change).
+- Further interpreter fixes (from Copilot review of the
+  0.12.2 changes themselves):
+  - Function calls and indexed system variables are consumed
+    as part of the expression: `X=SIN(X10)` and `X=$AA_IM[X10]`
+    no longer leak a literal `X10`.
+  - A frame rebase now propagates unknowns through each axis's
+    actual dependencies: an unknown `SCALE` factor only loses
+    the axes it touches, and after a rotation an axis can be
+    derived from a known perpendicular axis.
+  - A modal call (MCALL) execution pending at end of program
+    is counted and invalidates state, exactly as if another
+    block followed; a center-only full circle (`G2 I… J…`)
+    counts as a traversing block for MCALL.
+  - Under DIAM90, a G91 radius increment now updates the
+    diameter-valued stored X position (a radius increment of
+    10 moves the stored diameter by 20).
 
 ## [0.12.1]
 

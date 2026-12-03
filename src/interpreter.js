@@ -61,6 +61,26 @@ const EPS = 1e-9;
 // keyword that happens to start with the same letters is safe.
 const MULTI_ADDR = new Set(['CR', 'AR', 'AP', 'RP']);
 
+/** The end of the balanced bracket group that starts at `pos`. */
+function bracketEnd(line, pos) {
+	const open = line[pos];
+	const close = open === '(' ? ')' : ']';
+	let depth = 0;
+	let k = pos;
+	while (k < line.length) {
+		if (line[k] === open) {
+			depth++;
+		} else if (line[k] === close) {
+			depth--;
+			if (depth === 0) {
+				return k + 1;
+			}
+		}
+		k++;
+	}
+	return k;
+}
+
 /**
  * The end of the expression that starts at `pos`: a sequence of
  * terms (identifiers, numbers, balanced parenthesised groups)
@@ -68,10 +88,18 @@ const MULTI_ADDR = new Set(['CR', 'AR', 'AP', 'RP']);
  * matters: if the scanner resumed inside it, the tail of an
  * identifier such as the "X10" in "OFFSET_X10" would be read as
  * a fresh literal address and silently replace the expression.
+ * Two term shapes need care for the same reason:
+ * - a function call or index directly after an identifier —
+ *   SIN(X10), $AA_IM[X10] — is a suffix of that term, not a new
+ *   term: the bracketed contents belong to the expression even
+ *   though a term was just completed;
+ * - a system variable starts with "$" ($AA_IM, $TC_DP…), which
+ *   is part of the term that follows it, not a term of its own.
  */
 function expressionEnd(line, pos) {
 	let k = pos;
 	let needOperator = false;
+	let canSuffix = false; // the last term can take a (…)/[…] suffix
 	for (;;) {
 		while (k < line.length && line[k] === ' ') {
 			k++;
@@ -83,16 +111,29 @@ function expressionEnd(line, pos) {
 		if (/[+\-*/%^]/.test(ch)) {
 			k++;
 			needOperator = false;
+			canSuffix = false;
+			continue;
+		}
+		if ((ch === '(' || ch === '[') && canSuffix) {
+			// Function-call / index suffix of the preceding
+			// identifier (suffixes can chain: $A[1][2]).
+			k = bracketEnd(line, k);
+			needOperator = true;
 			continue;
 		}
 		if (needOperator) {
 			break;
+		}
+		if (ch === '$') {
+			k++;
+			continue;
 		}
 		if (/[A-Za-z_]/.test(ch)) {
 			while (k < line.length && /[A-Za-z0-9_]/.test(line[k])) {
 				k++;
 			}
 			needOperator = true;
+			canSuffix = true;
 			continue;
 		}
 		if (/[0-9.]/.test(ch)) {
@@ -100,24 +141,13 @@ function expressionEnd(line, pos) {
 				k++;
 			}
 			needOperator = true;
+			canSuffix = false;
 			continue;
 		}
 		if (ch === '(' || ch === '[') {
-			const close = ch === '(' ? ')' : ']';
-			let depth = 0;
-			while (k < line.length) {
-				if (line[k] === ch) {
-					depth++;
-				} else if (line[k] === close) {
-					depth--;
-					if (depth === 0) {
-						k++;
-						break;
-					}
-				}
-				k++;
-			}
+			k = bracketEnd(line, k);
 			needOperator = true;
+			canSuffix = false;
 			continue;
 		}
 		break;
@@ -418,72 +448,112 @@ function rebasePosition(pos, oldF, newF, posFactorX) {
 			pos[a] = null;
 		}
 	};
+	// An unknown ROTATION mixes every axis into every other, and
+	// a zero scale in the new frame has no inverse: then nothing
+	// can be said. An unknown SCALE, by contrast, only poisons
+	// the matrix entries it actually multiplies. Those entries
+	// are carried as null below, and each output axis is
+	// evaluated against its real dependencies, so an axis the
+	// unknown scale never touches keeps its position.
 	if (
 		!oldF.rotationKnown ||
 		!newF.rotationKnown ||
-		AXES.some((a) => oldF.scale[a] === null || newF.scale[a] === null || newF.scale[a] === 0)
+		AXES.some((a) => newF.scale[a] === 0)
 	) {
 		fail();
 		return;
 	}
+	// Null-aware arithmetic: an unknown factor times a
+	// (numerically) exact zero is an exact zero; any other
+	// product with an unknown factor stays unknown.
+	const mulN = (a, b) => {
+		if (a !== null && b !== null) {
+			return a * b;
+		}
+		const other = a === null ? b : a;
+		return other !== null && Math.abs(other) <= EPS ? 0 : null;
+	};
+	const sumN = (terms) => {
+		let v = 0;
+		for (const t of terms) {
+			if (t === null) {
+				return null;
+			}
+			v += t;
+		}
+		return v;
+	};
 	// L(f) = R · S · M as a 3x3 (S and M are diagonal, so they
-	// scale the columns of R); L(f)^-1 = M · S^-1 · R^T.
+	// scale the columns of R); L(f)^-1 = M · S^-1 · R^T. Where a
+	// scale factor is unknown, an entry is null — except where
+	// the rotation factor is (numerically) zero, because there
+	// the entry is zero whatever the scale turns out to be.
 	const lin = (f) => {
 		const r = f.rotation || { x: 0, y: 0, z: 0 };
 		const R = rpyToMatrix(r.x, r.y, r.z);
 		return AXES.map((_, i) =>
-			AXES.map((a, j) => R[i][j] * f.scale[a] * (f.mirror[a] ? -1 : 1))
+			AXES.map((a, j) =>
+				f.scale[a] === null
+					? Math.abs(R[i][j]) <= EPS
+						? 0
+						: null
+					: R[i][j] * f.scale[a] * (f.mirror[a] ? -1 : 1)
+			)
 		);
 	};
 	const linInv = (f) => {
 		const r = f.rotation || { x: 0, y: 0, z: 0 };
 		const R = rpyToMatrix(r.x, r.y, r.z);
 		return AXES.map((a, i) =>
-			AXES.map((_, j) => (f.mirror[a] ? -1 : 1) * (1 / f.scale[a]) * R[j][i])
+			AXES.map((_, j) =>
+				f.scale[a] === null
+					? Math.abs(R[j][i]) <= EPS
+						? 0
+						: null
+					: (f.mirror[a] ? -1 : 1) * (1 / f.scale[a]) * R[j][i]
+			)
 		);
 	};
 	const Lo = lin(oldF);
 	const LnInv = linInv(newF);
 	const A = AXES.map((_, i) =>
-		AXES.map((_, j) => AXES.reduce((s, _k, k) => s + LnInv[i][k] * Lo[k][j], 0))
+		AXES.map((_, j) => sumN([0, 1, 2].map((k) => mulN(LnInv[i][k], Lo[k][j]))))
 	);
 	const tO = oldF.translation || { X: 0, Y: 0, Z: 0 };
 	const tN = newF.translation || { X: 0, Y: 0, Z: 0 };
 	const dt = AXES.map((a) =>
 		tO[a] === null || tN[a] === null ? null : tO[a] - tN[a]
 	);
-	const c = AXES.map((_, i) => {
-		let v = 0;
-		for (let k = 0; k < 3; k++) {
-			if (Math.abs(LnInv[i][k]) <= EPS) {
-				continue;
-			}
-			if (dt[k] === null) {
-				return null;
-			}
-			v += LnInv[i][k] * dt[k];
-		}
-		return v;
-	});
+	const c = AXES.map((_, i) =>
+		sumN([0, 1, 2].map((k) => mulN(LnInv[i][k], dt[k])))
+	);
 	const phys = AXES.map((a) => (pos[a] === null ? null : pos[a] * fxOf(a)));
+	// Evaluate each output axis against the inputs it actually
+	// depends on: a (numerically) zero entry is no dependency,
+	// and any entry — known or unknown — times a coordinate that
+	// is exactly zero contributes nothing. An axis whose own old
+	// coordinate is unknown can therefore still be rebased when
+	// the frame maps a KNOWN axis onto it, and an axis is only
+	// lost when a real dependency of it is unknown.
 	AXES.forEach((a, i) => {
-		if (phys[i] === null) {
-			return;
-		}
 		if (c[i] === null) {
 			pos[a] = null;
 			return;
 		}
 		let v = c[i];
 		for (let j = 0; j < 3; j++) {
-			if (Math.abs(A[i][j]) <= EPS) {
+			const aij = A[i][j];
+			if (aij !== null && Math.abs(aij) <= EPS) {
 				continue;
 			}
-			if (phys[j] === null) {
+			if (phys[j] === 0) {
+				continue;
+			}
+			if (aij === null || phys[j] === null) {
 				pos[a] = null;
 				return;
 			}
-			v += A[i][j] * phys[j];
+			v += aij * phys[j];
 		}
 		pos[a] = v / fxOf(a);
 	});
@@ -765,24 +835,18 @@ function interpretProgram(text, options) {
 		return feed;
 	};
 
-	for (let li = 0; li < lines.length; li++) {
-		const rawLine = lines[li];
-		const trimmed = rawLine.trim();
-		if (trimmed === '' || trimmed.startsWith('%')) {
-			continue;
-		}
-		if (/^[ \t]*(N[0-9]+[ \t]+)?(DEFINE|PROC)\b/i.test(rawLine)) {
-			continue;
-		}
-
-		// A modal call (MCALL) re-runs after every traversing
-		// block: if the previous block traversed, the call has
-		// executed by now — count that execution against the
-		// traversing block and invalidate what it may have
-		// changed, before this block is priced with stale state.
-		// (On the block that DEFINED the modal call the execution
-		// is the definition line's own count, so only the
-		// invalidation applies there.)
+	// A modal call (MCALL) re-runs after every traversing
+	// block: once a block has traversed, the call has executed
+	// — count that execution against the traversing block and
+	// invalidate what it may have changed. This runs at the top
+	// of the next block (before that block is priced with stale
+	// state) and once more after the loop: an execution pending
+	// at end of program counts exactly like one followed by
+	// another block, so a trailing M30 or blank line cannot
+	// change coverage or the final state. (On the block that
+	// DEFINED the modal call the execution is the definition
+	// line's own count, so only the invalidation applies there.)
+	const flushModalExecution = () => {
 		if (activeModalCall && prevTraversed) {
 			if (prevLineIndex !== activeModalCall.definedLine) {
 				markUninterpreted(
@@ -797,6 +861,19 @@ function interpretProgram(text, options) {
 				invalidateCallState();
 			}
 		}
+	};
+
+	for (let li = 0; li < lines.length; li++) {
+		const rawLine = lines[li];
+		const trimmed = rawLine.trim();
+		if (trimmed === '' || trimmed.startsWith('%')) {
+			continue;
+		}
+		if (/^[ \t]*(N[0-9]+[ \t]+)?(DEFINE|PROC)\b/i.test(rawLine)) {
+			continue;
+		}
+
+		flushModalExecution();
 
 		const tokens = scanBlockWords(rawLine);
 		const gCodes = tokens.filter((t) => t.type === 'g').map((t) => t.value);
@@ -815,10 +892,24 @@ function interpretProgram(text, options) {
 			gCodes.includes(59);
 		// For the modal-call bookkeeping above: did this block
 		// move the tool? (Frame-command blocks carry axis words
-		// but traverse nothing.)
+		// but traverse nothing.) A center-only arc — a full
+		// circle programmed with just I/J/K — carries no axis
+		// word at all, yet the tool traverses the whole circle,
+		// so it counts too, under the effective (this block's or
+		// the modal) motion mode.
+		let earlyMotion = motion;
+		for (const g of gCodes) {
+			if (g === 0 || g === 1 || g === 2 || g === 3) {
+				earlyMotion = `G${g}`;
+			}
+		}
+		const traversesArc =
+			(earlyMotion === 'G2' || earlyMotion === 'G3') &&
+			(addr.has('I') || addr.has('J') || addr.has('K'));
 		prevTraversed =
 			!isFrameBlock &&
-			AXES.some((a) => addr.has(a) && addr.get(a).hasValue);
+			(AXES.some((a) => addr.has(a) && addr.get(a).hasValue) ||
+				traversesArc);
 		prevLineIndex = li;
 
 		// Whole-block exclusions: a cycle call or a subprogram
@@ -1081,9 +1172,22 @@ function interpretProgram(text, options) {
 				return { present: true, expression: true };
 			}
 			if (dimMode === 'G91') {
+				// The stored position is kept in absolute-mode
+				// units — for X, diameter values whenever a
+				// diameter mode is active — but a G91 increment
+				// is not necessarily in those units: under
+				// DIAM90 it is a radius value while the stored
+				// X is a diameter value. Convert the increment
+				// through the physical travel it makes (delta ×
+				// axisDeltaFactor) back into stored units. The
+				// travel delta itself is unchanged.
+				const storedFactor = axis === 'X' ? posFactorX() : 1;
+				const storedIncrement =
+					(tok.value * axisDeltaFactor(axis, 'G91')) / storedFactor;
 				return {
 					present: true,
-					target: pos[axis] === null ? null : pos[axis] + tok.value,
+					target:
+						pos[axis] === null ? null : pos[axis] + storedIncrement,
 					delta: tok.value
 				};
 			}
@@ -1410,6 +1514,9 @@ function interpretProgram(text, options) {
 		bucket.feedDistance += dist;
 		interpretedBlocks++;
 	}
+
+	// An MCALL execution still pending at end of program.
+	flushModalExecution();
 
 	const totalMotionBlocks =
 		interpretedBlocks + uninterpreted.length;
