@@ -11,7 +11,10 @@ Some syntaxes and snippets.
 For the cycles below, the extension shows the name of each argument
 directly in the editor (inlay hints), explains the cycle and each
 argument on hover, and warns when a call passes more arguments than
-the cycle takes. Trailing arguments may be omitted, and an empty
+the cycle takes. While a call is being typed, signature help shows
+the cycle's signature with the argument under the cursor
+highlighted, so the parameter being entered is never in doubt.
+Trailing arguments may be omitted, and an empty
 argument (`,,`) still shows its parameter name, so it is always clear
 which value belongs to which parameter.
 
@@ -254,6 +257,16 @@ move through the values that need editing.
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
+
+### 0.11.0
+
+Signature help for cycle calls: while a call is being typed,
+the cycle's signature is shown with the argument under the
+cursor highlighted. The active argument follows top-level
+commas only (nested parentheses and strings never advance
+it), `MCALL`-prefixed calls are covered, and calls still
+being typed — unclosed, or ending right after a comma —
+already show the next parameter.
 
 ### 0.10.4
 
