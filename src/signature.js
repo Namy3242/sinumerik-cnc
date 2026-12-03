@@ -15,7 +15,71 @@
 // question on top: is the offset inside a call's parentheses, and
 // if so, in which argument?
 
-const { parseCycleCalls, signature } = require('./parser');
+const { parseCycleCalls, signature, stripComments, stringSpans } = require('./parser');
+
+/**
+ * Is `offset` inside a comment? A comment runs from an unquoted
+ * `;` to the end of its line, so only the cursor's own line, up to
+ * the cursor, decides. Strings do not span lines, so the scan can
+ * start at the line start with a clean string state. (The parser
+ * blanks comments before looking for calls, so without this check
+ * a cursor inside the comment after an unfinished call — typing
+ * `CYCLE81(1, ; note,` — still looks like it is in the call.)
+ */
+function cursorInComment(text, offset) {
+	const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+	let inString = false;
+	for (let i = lineStart; i < offset; i++) {
+		const ch = text[i];
+		if (inString) {
+			if (ch === '"') {
+				inString = false;
+			}
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+		} else if (ch === ';') {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * The index of the argument the cursor is on inside `call`: the
+ * number of top-level commas before the cursor. Counting the
+ * separators directly (instead of reusing the parser's argument
+ * segments) keeps the information the segment list throws away —
+ * the parser drops the sole empty segment of `CYCLE82()`, which
+ * would also erase the comma of `CYCLE81(,` and report argument 0
+ * where the comma already opened argument 1. `code` is the
+ * comment-stripped text, so commas inside comments never count;
+ * string spans are skipped for the same reason.
+ */
+function activeArgumentAt(code, call, offset) {
+	const spans = stringSpans(code);
+	const inString = (pos) => spans.some(([s, e]) => pos >= s && pos < e);
+	const end = call.closeParen === -1
+		? Math.min(offset, code.length)
+		: Math.min(offset, call.closeParen);
+	let depth = 0;
+	let commas = 0;
+	for (let i = call.openParen; i < end; i++) {
+		if (inString(i)) {
+			continue;
+		}
+		const ch = code[i];
+		if (ch === '(') {
+			depth++;
+		} else if (ch === ')') {
+			depth--;
+		} else if (ch === ',' && depth === 1) {
+			commas++;
+		}
+	}
+	return commas;
+}
 
 /**
  * The signature-help state at `offset` in `text`, or null when the
@@ -35,6 +99,14 @@ const { parseCycleCalls, signature } = require('./parser');
  * other call: the MCALL prefix is not part of the call itself.
  */
 function signatureHelpAt(text, offset, cycles) {
+	if (cursorInComment(text, offset)) {
+		return null;
+	}
+	// Several calls can contain the cursor at once: an unclosed
+	// call never ends, so everything after it — including a later
+	// call that is actually being edited — is inside it too. The
+	// call that starts latest is the one being edited.
+	let best = null;
 	for (const call of parseCycleCalls(text, cycles)) {
 		if (offset <= call.openParen) {
 			continue;
@@ -42,30 +114,21 @@ function signatureHelpAt(text, offset, cycles) {
 		if (call.closeParen !== -1 && offset > call.closeParen) {
 			continue;
 		}
-		// The cursor is inside this call's parentheses. The argument
-		// segments tile the whole list, so the first segment whose
-		// end is at or past the cursor is the active one. When the
-		// cursor sits past every segment, the text ends right after
-		// a comma (the parser does not invent the not-yet-typed
-		// segment) and the active argument is the one that comma
-		// opened: one past the last known segment.
-		let activeIndex = call.args.length;
-		for (const arg of call.args) {
-			if (offset <= arg.end) {
-				activeIndex = arg.index;
-				break;
-			}
+		if (!best || call.openParen > best.openParen) {
+			best = call;
 		}
-		return {
-			name: call.name,
-			nameStart: call.nameStart,
-			nameEnd: call.nameEnd,
-			openParen: call.openParen,
-			closeParen: call.closeParen,
-			activeIndex
-		};
 	}
-	return null;
+	if (!best) {
+		return null;
+	}
+	return {
+		name: best.name,
+		nameStart: best.nameStart,
+		nameEnd: best.nameEnd,
+		openParen: best.openParen,
+		closeParen: best.closeParen,
+		activeIndex: activeArgumentAt(stripComments(text), best, offset)
+	};
 }
 
 /**

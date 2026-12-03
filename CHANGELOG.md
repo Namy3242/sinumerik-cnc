@@ -6,6 +6,17 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.12.1]
+
+- Signature help fixes (from Copilot review of 0.11.0): no
+  signature is shown with the cursor inside a comment after an
+  unfinished call; when an earlier call is still unclosed, the
+  later call actually being edited wins instead of the first
+  one; and an omitted first argument (`CYCLE81(,`) now reports
+  the second argument as active — the active argument is
+  counted from the top-level commas directly, so a leading
+  empty argument is no longer lost.
+
 ## [0.12.0]
 
 - Machining time estimate: the new command **SINUMERIK:

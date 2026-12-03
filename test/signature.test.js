@@ -116,6 +116,48 @@ test('no signature for unknown cycles or inside comments', () => {
 	assert.strictEqual(signatureHelpAt('; CYCLE81(1,', 11, CYCLES), null);
 });
 
+test('no signature with the cursor inside a comment after an unfinished call', () => {
+	// Regression (Copilot review, PR #23): the parser blanks the
+	// comment before parsing, so the unfinished call looked open
+	// and commas typed in the comment triggered signature help.
+	const text = 'CYCLE81(1, ; note,';
+	assert.strictEqual(signatureHelpAt(text, text.length, CYCLES), null);
+	assert.strictEqual(signatureHelpAt(text, text.indexOf('note'), CYCLES), null);
+	// But the code before the ";" is still in the call.
+	assert.strictEqual(signatureHelpAt(text, text.indexOf('(') + 1, CYCLES).activeIndex, 0);
+});
+
+test('a semicolon inside a string argument is not a comment', () => {
+	const text = 'CYCLE801("A;B", ';
+	const hit = signatureHelpAt(text, text.length, CYCLES);
+	assert.strictEqual(hit.name, 'CYCLE801');
+	assert.strictEqual(hit.activeIndex, 1);
+});
+
+test('an earlier unclosed call does not capture a later call', () => {
+	// Regression (Copilot review, PR #23): the first call has no
+	// closing paren, so it "contains" the rest of the document;
+	// the call actually being edited is the later one.
+	const text = 'CYCLE81(1,\nCYCLE83(2,';
+	const hit = signatureHelpAt(text, text.length, CYCLES);
+	assert.strictEqual(hit.name, 'CYCLE83');
+	assert.strictEqual(hit.activeIndex, 1);
+	// The cursor in the first call still reports the first call.
+	assert.strictEqual(signatureHelpAt(text, text.indexOf('(') + 1, CYCLES).name, 'CYCLE81');
+});
+
+test('an omitted first argument still advances past the comma', () => {
+	// Regression (Copilot review, PR #23): the parser drops the
+	// sole empty segment, so `CYCLE81(,` reported argument 0 even
+	// though the comma already opened argument 1.
+	assert.strictEqual(signatureHelpAt('CYCLE81(,', 9, CYCLES).activeIndex, 1);
+	assert.strictEqual(signatureHelpAt('CYCLE81(   ,', 12, CYCLES).activeIndex, 1);
+	const text = 'CYCLE81(,5';
+	assert.strictEqual(signatureHelpAt(text, text.length, CYCLES).activeIndex, 1);
+	// Right after the paren, before the comma: still argument 0.
+	assert.strictEqual(signatureHelpAt('CYCLE81(,', 8, CYCLES).activeIndex, 0);
+});
+
 test('signatureInfo labels every parameter at its exact range', () => {
 	for (const name of Object.keys(CYCLES)) {
 		const info = signatureInfo(name, CYCLES);
