@@ -6,6 +6,19 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.11.0]
+
+- Signature help for cycle calls: while a call is being typed,
+  the cycle's signature is shown with the argument under the
+  cursor highlighted (triggered by `(` and `,`). The active
+  argument follows top-level commas only — nested parentheses
+  and string contents never advance it — and works for
+  `MCALL`-prefixed calls and for calls still being typed
+  (unclosed, or ending right after a comma). Parameter
+  highlights use exact ranges, so a name that prefixes another
+  (DP in DPR) is highlighted correctly. Non-cycle calls get
+  no signature.
+
 ## [0.10.4]
 
 Fixes from code review (Copilot reviews of PRs #11, #12, #18

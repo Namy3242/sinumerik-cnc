@@ -3,8 +3,10 @@
 // Editor assistance for SINUMERIK programs.
 //
 // - Cycle parameter-name hints: shows the name of each cycle argument
-//   as an inlay hint, explains cycles and arguments on hover, and
-//   warns when a call passes more arguments than the cycle takes.
+//   as an inlay hint, explains cycles and arguments on hover, offers
+//   signature help while a call is being typed (the parameter the
+//   cursor is on stays highlighted), and warns when a call passes
+//   more arguments than the cycle takes.
 //   Only the cycles listed in src/cycles.js (verified against the
 //   Siemens programming manual) are supported.
 // - G-code hover: explains the codes listed in src/gcodes.js
@@ -82,6 +84,7 @@ const {
 const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
+const { signatureHelpAt, signatureInfo } = require('./src/signature');
 const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
 const { formatProgram } = require('./src/format');
@@ -165,13 +168,17 @@ function frameMarkdown(document, frameHit) {
 	return md;
 }
 
-function signatureMarkdown(name) {
-	const md = new vscode.MarkdownString();
-	md.appendCodeblock(signature(name, CYCLES), 'sinumerik');
-	md.appendMarkdown(
+function cycleNote(name) {
+	return (
 		`SINUMERIK cycle with ${CYCLES[name].length} parameters. ` +
 		'Trailing arguments may be omitted; an empty argument (`,,`) keeps its default.'
 	);
+}
+
+function signatureMarkdown(name) {
+	const md = new vscode.MarkdownString();
+	md.appendCodeblock(signature(name, CYCLES), 'sinumerik');
+	md.appendMarkdown(cycleNote(name));
 	return md;
 }
 
@@ -290,6 +297,49 @@ function activate(context) {
 				return undefined;
 			}
 		})
+	);
+
+	// --- Signature help: the call being typed -----------------------
+	// While the cursor is inside a known cycle call, show its
+	// signature with the argument being typed highlighted. The
+	// parameter labels carry their exact ranges in the signature
+	// (see src/signature.js) so prefix names (DP vs DPR) highlight
+	// correctly. Calls of anything else get no signature.
+	context.subscriptions.push(
+		vscode.languages.registerSignatureHelpProvider(
+			SELECTOR,
+			{
+				provideSignatureHelp(document, position) {
+					const hit = signatureHelpAt(
+						document.getText(),
+						document.offsetAt(position),
+						CYCLES
+					);
+					if (!hit) {
+						return undefined;
+					}
+					const info = signatureInfo(hit.name, CYCLES);
+					const sig = new vscode.SignatureInformation(
+						info.label,
+						new vscode.MarkdownString(cycleNote(hit.name))
+					);
+					sig.parameters = info.parameters.map(
+						(param, index) =>
+							new vscode.ParameterInformation(
+								[param.start, param.end],
+								`Argument ${index + 1} of ${hit.name}`
+							)
+					);
+					const help = new vscode.SignatureHelp();
+					help.signatures = [sig];
+					help.activeSignature = 0;
+					help.activeParameter = hit.activeIndex;
+					return help;
+				}
+			},
+			'(',
+			','
+		)
 	);
 
 	// --- Workspace index of subprogram definitions ------------------
