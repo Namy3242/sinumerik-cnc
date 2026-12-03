@@ -189,3 +189,20 @@ test('signatureInfo ranges are exact even for prefix names (DP/DPR)', () => {
 test('signatureInfo returns null for an unknown cycle', () => {
 	assert.strictEqual(signatureInfo('CYCLE123', CYCLES), null);
 });
+
+test('commas are counted correctly in a string-heavy document', () => {
+	// Regression (PR #25 review): activeArgumentAt walked the
+	// string spans with a per-character search; the span walk is
+	// now linear. The visible behavior must be unchanged: commas
+	// inside strings never advance the argument, however many
+	// strings the document holds.
+	const lines = [];
+	for (let i = 0; i < 50; i++) {
+		lines.push(`MSG("a,b,c ${i}")`);
+	}
+	lines.push('CYCLE81(1, "x,y", 3');
+	const text = lines.join('\n');
+	const r = signatureHelpAt(text, text.length, CYCLES);
+	assert.strictEqual(r.name, 'CYCLE81');
+	assert.strictEqual(r.activeIndex, 2);
+});

@@ -36,7 +36,12 @@
 // interpreted with no measured travel for the unknown axes (a
 // G91 increment is always measurable). Once the start is partly
 // known, a move whose travel cannot be measured is honestly
-// counted as uninterpreted ('no-start-position').
+// counted as uninterpreted ('no-start-position'). Motion that is
+// counted but not expanded — a cycle, a subprogram call, every
+// execution of a modal MCALL — invalidates the state it may
+// have changed (positions always; feed and spindle for
+// subprogram calls), so later blocks are never priced from
+// values the call could have replaced.
 
 const { stripComments, stringSpans, parseCycleCalls } = require('./parser');
 const { CYCLES } = require('./cycles');
@@ -57,13 +62,80 @@ const EPS = 1e-9;
 const MULTI_ADDR = new Set(['CR', 'AR', 'AP', 'RP']);
 
 /**
+ * The end of the expression that starts at `pos`: a sequence of
+ * terms (identifiers, numbers, balanced parenthesised groups)
+ * joined by arithmetic operators. Consuming the WHOLE expression
+ * matters: if the scanner resumed inside it, the tail of an
+ * identifier such as the "X10" in "OFFSET_X10" would be read as
+ * a fresh literal address and silently replace the expression.
+ */
+function expressionEnd(line, pos) {
+	let k = pos;
+	let needOperator = false;
+	for (;;) {
+		while (k < line.length && line[k] === ' ') {
+			k++;
+		}
+		const ch = line[k];
+		if (ch === undefined) {
+			break;
+		}
+		if (/[+\-*/%^]/.test(ch)) {
+			k++;
+			needOperator = false;
+			continue;
+		}
+		if (needOperator) {
+			break;
+		}
+		if (/[A-Za-z_]/.test(ch)) {
+			while (k < line.length && /[A-Za-z0-9_]/.test(line[k])) {
+				k++;
+			}
+			needOperator = true;
+			continue;
+		}
+		if (/[0-9.]/.test(ch)) {
+			while (k < line.length && /[0-9.]/.test(line[k])) {
+				k++;
+			}
+			needOperator = true;
+			continue;
+		}
+		if (ch === '(' || ch === '[') {
+			const close = ch === '(' ? ')' : ']';
+			let depth = 0;
+			while (k < line.length) {
+				if (line[k] === ch) {
+					depth++;
+				} else if (line[k] === close) {
+					depth--;
+					if (depth === 0) {
+						k++;
+						break;
+					}
+				}
+				k++;
+			}
+			needOperator = true;
+			continue;
+		}
+		break;
+	}
+	return k;
+}
+
+/**
  * Parse the value after an address letter, starting at `pos`.
  * Returns { hasValue, literal, value, next }:
  * - a simple numeric literal (sign, digits, one decimal point)
  *   directly after the letter (or after `=`) is a literal;
  * - `=` followed by a letter / parenthesis, or an arithmetic
- *   operator right after a number, marks an expression — the
- *   value is not evaluated (literal: false);
+ *   operator after a number (immediately, or after spaces —
+ *   "X=10 + 5" is an expression, not the literal 10), marks an
+ *   expression: the value is not evaluated (literal: false) and
+ *   the whole expression is consumed, so the scanner never
+ *   resumes inside it;
  * - no `=` and a letter (or end of block) next means the address
  *   carries no value at all (e.g. the axes in "MIRROR X").
  */
@@ -85,17 +157,30 @@ function parseValue(line, pos) {
 		if (!hadEquals) {
 			return { hasValue: false, literal: false, value: null, next: pos };
 		}
-		return { hasValue: true, literal: false, value: null, next: k };
+		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, k) };
 	}
 	const m = /^[+-]?(\d+\.?\d*|\.\d+)/.exec(line.slice(k));
 	if (!m) {
+		if (hadEquals) {
+			// e.g. X=-R1: an expression starting with an operator.
+			return { hasValue: true, literal: false, value: null, next: expressionEnd(line, k) };
+		}
 		return { hasValue: false, literal: false, value: null, next: pos };
 	}
 	const endNum = k + m[0].length;
 	const nextCh = line[endNum];
-	if (nextCh !== undefined && /[+\-*/%^(\[]/.test(nextCh)) {
-		// An expression that starts with a number, e.g. X10+5.
-		return { hasValue: true, literal: false, value: null, next: endNum };
+	let look = endNum;
+	while (line[look] === ' ') {
+		look++;
+	}
+	const spacedCh = line[look];
+	if (
+		(nextCh !== undefined && /[+\-*/%^(\[]/.test(nextCh)) ||
+		(look > endNum && spacedCh !== undefined && /[+\-*/%^]/.test(spacedCh))
+	) {
+		// An expression that starts with a number, e.g. X10+5 or
+		// X=10 + 5. Consume it whole (see expressionEnd).
+		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, endNum) };
 	}
 	return { hasValue: true, literal: true, value: parseFloat(m[0]), next: endNum };
 }
@@ -141,6 +226,20 @@ function scanBlockWords(line) {
 			const v = parseValue(line, j);
 			tokens.push({ type: 'addr', letter: run, ...v });
 			i = v.next;
+			continue;
+		}
+		if (run === 'DIAM' && line.slice(j, j + 2) === '90' && !/[0-9]/.test(line[j + 2] || '')) {
+			// DIAM90 / DIAM90A are single keywords whose name ends
+			// in digits; the letter run alone would reduce them
+			// to a meaningless "DIAM" and drop the mode entirely.
+			let end = j + 2;
+			let word = 'DIAM90';
+			if (line[end] === 'A' && !/[0-9]/.test(line[end + 1] || '')) {
+				word = 'DIAM90A';
+				end++;
+			}
+			tokens.push({ type: 'keyword', word });
+			i = end;
 			continue;
 		}
 		if (run.length >= 2 && MULTI_ADDR.has(run.slice(0, 2))) {
@@ -200,15 +299,19 @@ const IDENTITY_FRAME = {
 	rotationKnown: true,
 	rotation: { x: 0, y: 0, z: 0 },
 	scale: { X: 1, Y: 1, Z: 1 },
-	mirror: { X: false, Y: false, Z: false }
+	mirror: { X: false, Y: false, Z: false },
+	translation: { X: 0, Y: 0, Z: 0 }
 };
 
 // Lines that may carry a programmable-frame command and therefore
 // need a frameStateAt checkpoint (frames.js itself is the
 // authority on what the command does; this only decides where the
-// state can change).
+// state can change). The match must be at least as permissive as
+// the frame parser: case-insensitive, and G58/G59 with the
+// zero-padded aliases (G058/G059) the parser accepts — a missed
+// trigger means no checkpoint and silently unscaled distances.
 const FRAME_TRIGGER =
-	/(?:\bA?TRANS|\bA?ROT|\bA?SCALE|\bA?MIRROR|G5[89](?![0-9]))/;
+	/(?:\bA?TRANS|\bA?ROT|\bA?SCALE|\bA?MIRROR|G0*5[89](?![0-9]))/i;
 
 /**
  * Apply the frame in `state` to a machine-space delta vector.
@@ -275,6 +378,115 @@ function arcFrameFactors(state, u, v, w) {
 		return null;
 	}
 	return { plane: Math.abs(s[u]), w: Math.abs(s[w]) };
+}
+
+/** A comparable signature of everything that defines a frame. */
+function frameSignature(state) {
+	const r = state.rotation || { x: 0, y: 0, z: 0 };
+	const t = state.translation || { X: 0, Y: 0, Z: 0 };
+	return [
+		state.isIdentity,
+		state.rotationKnown,
+		r.x, r.y, r.z,
+		state.scale.X, state.scale.Y, state.scale.Z,
+		state.mirror.X, state.mirror.Y, state.mirror.Z,
+		t.X, t.Y, t.Z
+	].join('|');
+}
+
+/**
+ * Re-express `pos` (programmed values in the `oldF` frame, X
+ * possibly a diameter value) in the `newF` frame, in place.
+ * Transforming only the programmed DELTA of the next move is
+ * valid while the frame stays unchanged; once the frame changes,
+ * the stored position belongs to the old frame's coordinates —
+ * e.g. after TRANS X100, reaching X0 takes 100 mm of travel, not
+ * zero. The rebase is the affine map p' = A·p + c with
+ * A = Lnew^-1 · Lold and c = Lnew^-1 · (told − tnew), applied
+ * per axis: an axis is rebased when every old coordinate it
+ * actually depends on (nonzero entries of its A row, and of its
+ * c row) is known, and becomes unknown (null) otherwise —
+ * never silently wrong.
+ */
+function rebasePosition(pos, oldF, newF, posFactorX) {
+	if (frameSignature(oldF) === frameSignature(newF)) {
+		return;
+	}
+	const fxOf = (a) => (a === 'X' ? posFactorX : 1);
+	const fail = () => {
+		for (const a of AXES) {
+			pos[a] = null;
+		}
+	};
+	if (
+		!oldF.rotationKnown ||
+		!newF.rotationKnown ||
+		AXES.some((a) => oldF.scale[a] === null || newF.scale[a] === null || newF.scale[a] === 0)
+	) {
+		fail();
+		return;
+	}
+	// L(f) = R · S · M as a 3x3 (S and M are diagonal, so they
+	// scale the columns of R); L(f)^-1 = M · S^-1 · R^T.
+	const lin = (f) => {
+		const r = f.rotation || { x: 0, y: 0, z: 0 };
+		const R = rpyToMatrix(r.x, r.y, r.z);
+		return AXES.map((_, i) =>
+			AXES.map((a, j) => R[i][j] * f.scale[a] * (f.mirror[a] ? -1 : 1))
+		);
+	};
+	const linInv = (f) => {
+		const r = f.rotation || { x: 0, y: 0, z: 0 };
+		const R = rpyToMatrix(r.x, r.y, r.z);
+		return AXES.map((a, i) =>
+			AXES.map((_, j) => (f.mirror[a] ? -1 : 1) * (1 / f.scale[a]) * R[j][i])
+		);
+	};
+	const Lo = lin(oldF);
+	const LnInv = linInv(newF);
+	const A = AXES.map((_, i) =>
+		AXES.map((_, j) => AXES.reduce((s, _k, k) => s + LnInv[i][k] * Lo[k][j], 0))
+	);
+	const tO = oldF.translation || { X: 0, Y: 0, Z: 0 };
+	const tN = newF.translation || { X: 0, Y: 0, Z: 0 };
+	const dt = AXES.map((a) =>
+		tO[a] === null || tN[a] === null ? null : tO[a] - tN[a]
+	);
+	const c = AXES.map((_, i) => {
+		let v = 0;
+		for (let k = 0; k < 3; k++) {
+			if (Math.abs(LnInv[i][k]) <= EPS) {
+				continue;
+			}
+			if (dt[k] === null) {
+				return null;
+			}
+			v += LnInv[i][k] * dt[k];
+		}
+		return v;
+	});
+	const phys = AXES.map((a) => (pos[a] === null ? null : pos[a] * fxOf(a)));
+	AXES.forEach((a, i) => {
+		if (phys[i] === null) {
+			return;
+		}
+		if (c[i] === null) {
+			pos[a] = null;
+			return;
+		}
+		let v = c[i];
+		for (let j = 0; j < 3; j++) {
+			if (Math.abs(A[i][j]) <= EPS) {
+				continue;
+			}
+			if (phys[j] === null) {
+				pos[a] = null;
+				return;
+			}
+			v += A[i][j] * phys[j];
+		}
+		pos[a] = v / fxOf(a);
+	});
 }
 
 // ---------------------------------------------------------------------
@@ -373,10 +585,31 @@ function interpretProgram(text, options) {
 		}
 	});
 
-	// Subprogram calls (block-start, CALL, MCALL), by line.
+	// Subprogram calls, by line. MCALL is kept separate: it is
+	// modal (it re-runs after every traversing block until a
+	// bare MCALL cancels it), so the main loop tracks it as
+	// state instead of counting the definition line once.
+	// A block-position "call" whose name is really a compact NC
+	// block — letter+value groups glued together, "G0X0Y0",
+	// "G1X10F600", "X10Y20" — is motion, not a call: the word
+	// tokenizer of collectSubprogramCalls cannot split it, but
+	// scanBlockWords can, and the motion sections below would
+	// never see the block if it were swallowed here.
+	const isCompactBlockName = (name) =>
+		/^([A-Z][0-9]+){2,}$/.test(name.toUpperCase());
 	const subprogramLines = new Map(); // lineIndex -> name
+	const mcallLines = new Map(); // lineIndex -> name
 	for (const call of collectSubprogramCalls(text)) {
 		const li = lineOfOffset(call.start);
+		if (call.via === 'MCALL') {
+			if (!mcallLines.has(li)) {
+				mcallLines.set(li, call.name);
+			}
+			continue;
+		}
+		if (call.via === 'block' && isCompactBlockName(call.name)) {
+			continue;
+		}
 		if (!subprogramLines.has(li)) {
 			subprogramLines.set(li, call.name);
 		}
@@ -447,6 +680,21 @@ function interpretProgram(text, options) {
 	let spindleKnown = false;
 	let diamMode = 'off'; // 'off' | 'on' (DIAMON) | '90' (DIAM90)
 	let diamAxisSpecific = false; // DIAMONA family seen
+	// The frame `pos` is expressed in. When a motion block runs
+	// under a different frame, the stored position is rebased
+	// into it first (see rebasePosition).
+	let posFrame = IDENTITY_FRAME;
+	// True once any position has been established or invalidated:
+	// distinguishes "nothing has moved yet" (a first positioning
+	// block establishes the start, zero travel) from "the position
+	// was lost" (later travel is honestly unmeasurable).
+	let positionKnownOnce = false;
+	// The active modal call from MCALL: { kind, name,
+	// definedLine } — it re-runs after every traversing block
+	// until a bare MCALL cancels it.
+	let activeModalCall = null;
+	let prevTraversed = false; // previous block moved the tool
+	let prevLineIndex = -1;
 
 	// --- Totals ------------------------------------------------------
 	let feedDistance = 0;
@@ -469,6 +717,28 @@ function interpretProgram(text, options) {
 	const markUninterpreted = (kind, li, detail) => {
 		uninterpreted.push({ kind, line: li + 1, detail: detail || null });
 		uninterpretedByKind[kind] = (uninterpretedByKind[kind] || 0) + 1;
+	};
+
+	// State invalidation for motion this interpreter does not
+	// expand. A cycle leaves the tool at a position of its own
+	// (retraction plane, next pattern hole, …), so positions are
+	// unknown afterwards — but the modal feed and spindle survive
+	// a cycle, so they are kept. A subprogram call can change
+	// anything modal, so the feed and spindle go too. Positions
+	// stay unknown until a block re-establishes them; this is
+	// NOT the initial state (positionKnownOnce stays true), so
+	// the next move is counted 'no-start-position' rather than
+	// treated as a zero-travel start establishment.
+	const invalidatePositions = () => {
+		pos.X = null;
+		pos.Y = null;
+		pos.Z = null;
+		positionKnownOnce = true;
+	};
+	const invalidateCallState = () => {
+		invalidatePositions();
+		feedKnown = false;
+		spindleKnown = false;
 	};
 
 	// Diameter factors for the transverse axis X (manual §2.8.4.6):
@@ -505,16 +775,27 @@ function interpretProgram(text, options) {
 			continue;
 		}
 
-		// Whole-block exclusions first: a cycle call or a
-		// subprogram call produces motion this interpreter does
-		// not expand.
-		if (cycleLines.has(li)) {
-			markUninterpreted('cycle', li, cycleLines.get(li));
-			continue;
-		}
-		if (subprogramLines.has(li)) {
-			markUninterpreted('subprogram', li, subprogramLines.get(li));
-			continue;
+		// A modal call (MCALL) re-runs after every traversing
+		// block: if the previous block traversed, the call has
+		// executed by now — count that execution against the
+		// traversing block and invalidate what it may have
+		// changed, before this block is priced with stale state.
+		// (On the block that DEFINED the modal call the execution
+		// is the definition line's own count, so only the
+		// invalidation applies there.)
+		if (activeModalCall && prevTraversed) {
+			if (prevLineIndex !== activeModalCall.definedLine) {
+				markUninterpreted(
+					activeModalCall.kind,
+					prevLineIndex,
+					activeModalCall.name
+				);
+			}
+			if (activeModalCall.kind === 'cycle') {
+				invalidatePositions();
+			} else {
+				invalidateCallState();
+			}
 		}
 
 		const tokens = scanBlockWords(rawLine);
@@ -528,38 +809,120 @@ function interpretProgram(text, options) {
 		const keywords = new Set(
 			tokens.filter((t) => t.type === 'keyword').map((t) => t.word)
 		);
+		const isFrameBlock =
+			[...keywords].some((w) => FRAME_COMMAND_WORDS.has(w)) ||
+			gCodes.includes(58) ||
+			gCodes.includes(59);
+		// For the modal-call bookkeeping above: did this block
+		// move the tool? (Frame-command blocks carry axis words
+		// but traverse nothing.)
+		prevTraversed =
+			!isFrameBlock &&
+			AXES.some((a) => addr.has(a) && addr.get(a).hasValue);
+		prevLineIndex = li;
+
+		// Whole-block exclusions: a cycle call or a subprogram
+		// call produces motion this interpreter does not expand.
+		// Either way the tool ends up somewhere unknown.
+		if (cycleLines.has(li)) {
+			markUninterpreted('cycle', li, cycleLines.get(li));
+			if (/\bMCALL\b/i.test(rawLine)) {
+				// A modal cycle definition: the cycle becomes
+				// modal and runs after traversing blocks (the
+				// pre-hook counts and invalidates then) — it
+				// does not execute on its own block.
+				activeModalCall = {
+					kind: 'cycle',
+					name: cycleLines.get(li),
+					definedLine: li
+				};
+			} else {
+				invalidatePositions();
+			}
+			continue;
+		}
+		if (mcallLines.has(li)) {
+			// MCALL definition: the call becomes modal. It is
+			// counted once here and once per later traversing
+			// block (above); nothing is invalidated yet, because
+			// the call only runs after a traversing block.
+			activeModalCall = {
+				kind: 'subprogram',
+				name: mcallLines.get(li),
+				definedLine: li
+			};
+			markUninterpreted('subprogram', li, mcallLines.get(li));
+			continue;
+		}
+		if (subprogramLines.has(li)) {
+			markUninterpreted('subprogram', li, subprogramLines.get(li));
+			invalidateCallState();
+			continue;
+		}
 
 		// A programmable-frame command block: its axis words are
 		// frame parameters, not motion. The frame itself is
 		// applied through the frameStateAt checkpoints.
-		if (
-			[...keywords].some((w) => FRAME_COMMAND_WORDS.has(w)) ||
-			gCodes.includes(58) ||
-			gCodes.includes(59)
-		) {
+		if (isFrameBlock) {
 			continue;
 		}
 
 		// A CALL / MCALL whose name the call collector could not
 		// see (a quoted name is blanked as a string there) still
-		// runs an unknown subprogram: count it, with the name
-		// taken from the original line.
-		if (keywords.has('CALL') || keywords.has('MCALL')) {
-			const m = /\b(?:CALL|MCALL)\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/.exec(
+		// runs an unknown subprogram. A bare MCALL is the modal
+		// cancellation: it runs nothing and counts nothing.
+		if (keywords.has('MCALL')) {
+			const m = /\bMCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/.exec(
+				origLines[li] || ''
+			);
+			if (m) {
+				activeModalCall = {
+					kind: 'subprogram',
+					name: m[1],
+					definedLine: li
+				};
+				markUninterpreted('subprogram', li, m[1]);
+			} else {
+				activeModalCall = null;
+			}
+			continue;
+		}
+		if (keywords.has('CALL')) {
+			const m = /\bCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/.exec(
 				origLines[li] || ''
 			);
 			markUninterpreted('subprogram', li, m ? m[1] : 'CALL');
+			invalidateCallState();
 			continue;
 		}
 		if ([...keywords].some((w) => CONTROL_KEYWORDS.has(w))) {
 			controlFlowBlocks++;
 		}
-		if (keywords.has('DIAMON')) {
-			diamMode = 'on';
-		} else if (keywords.has('DIAM90')) {
-			diamMode = '90';
-		} else if (keywords.has('DIAMOF')) {
-			diamMode = 'off';
+		{
+			const newDiamMode = keywords.has('DIAMON')
+				? 'on'
+				: keywords.has('DIAM90')
+					? '90'
+					: keywords.has('DIAMOF')
+						? 'off'
+						: diamMode;
+			if (newDiamMode !== diamMode) {
+				// Switching between diameter and radius
+				// programming changes the unit of the stored X
+				// position: the physical point stays, its
+				// programmed value does not (a diameter 100 is
+				// the radius 50). DIAMON <-> DIAM90 share the
+				// absolute factor, so only a change across the
+				// 'off' boundary rescales.
+				if (pos.X !== null) {
+					const oldFactor = diamMode === 'off' ? 1 : 0.5;
+					const newFactor = newDiamMode === 'off' ? 1 : 0.5;
+					if (oldFactor !== newFactor) {
+						pos.X = (pos.X * oldFactor) / newFactor;
+					}
+				}
+				diamMode = newDiamMode;
+			}
 		}
 		if (
 			keywords.has('DIAMONA') ||
@@ -583,16 +946,34 @@ function interpretProgram(text, options) {
 			} else if (g === 93 || g === 94 || g === 95) {
 				feedMode = `G${g}`;
 				feedModeSet = true;
+				if (css) {
+					// G94/G95 replace G96 in group 15: constant
+					// cutting speed ends here. The stored S was
+					// a cutting speed (m/min), not an rpm — drop
+					// it so it is never reused as one. (An S word
+					// later in this same block is applied after
+					// this loop and wins, as it should.)
+					css = false;
+					spindle = null;
+					spindleKnown = false;
+				}
 			} else if (g === 96) {
 				css = true;
 				feedModeSet = true;
 			} else if (g === 97) {
+				if (css) {
+					spindle = null;
+					spindleKnown = false;
+				}
 				css = false;
 				feedModeSet = true;
 			}
 		}
 		if (tokens.some((t) => t.type === 'keyword' && (t.word === 'CIP'))) {
 			blockMotion = 'CIP';
+		}
+		if (keywords.has('CT')) {
+			blockMotion = 'CT';
 		}
 		if (gCodes.includes(33)) {
 			blockMotion = 'G33';
@@ -601,8 +982,11 @@ function interpretProgram(text, options) {
 		if (blockMotion) {
 			motion = blockMotion;
 		}
-		const suppressed =
-			gCodes.includes(53) || keywords.has('SUPA');
+		// Only SUPA suppresses the programmable frame for this
+		// block. G53 suppresses just the settable work offset,
+		// which this interpreter never applies — the programmable
+		// frame (e.g. an active SCALE) still acts on a G53 block.
+		const suppressed = keywords.has('SUPA');
 
 		// --- Dwell (G4): F is seconds, S is spindle revolutions,
 		// and neither touches the modal feed / spindle (manual
@@ -655,8 +1039,35 @@ function interpretProgram(text, options) {
 			continue; // modal-only block: not motion-relevant
 		}
 
+		// G74 / G75 (approach reference point / fixed point) are
+		// non-modal special motion (G group 2): their axis words
+		// do not name the endpoint — the machine's reference
+		// point does — so the travel cannot be priced, and the
+		// traversed axes end up at a statically unknown position
+		// instead of inheriting the previous interpolation mode.
+		if (gCodes.includes(74) || gCodes.includes(75)) {
+			markUninterpreted(
+				'unsupported-motion',
+				li,
+				gCodes.includes(74) ? 'G74' : 'G75'
+			);
+			for (const a of axisToks) {
+				pos[a] = null;
+			}
+			positionKnownOnce = true;
+			continue;
+		}
+
 		const bucket = bucketFor(toolAtLine(li));
 		const frame = suppressed ? IDENTITY_FRAME : frameAtLine(li);
+		// The stored position is expressed in the frame of the
+		// block that established it. Under a different frame the
+		// same physical point has different coordinates, so
+		// rebase before any delta is taken from it.
+		if (frameSignature(frame) !== frameSignature(posFrame)) {
+			rebasePosition(pos, posFrame, frame, posFactorX());
+			posFrame = frame;
+		}
 
 		// Position targets in programmed values, per axis.
 		// Returns { target, deltaKnown } — target is the new
@@ -694,12 +1105,23 @@ function interpretProgram(text, options) {
 			for (const a of AXES) {
 				if (targets[a].present && !targets[a].expression) {
 					pos[a] = targets[a].target;
+					positionKnownOnce = true;
 				}
 			}
 		};
 
 		if (hasExpression) {
 			markUninterpreted('expression', li, 'axis value');
+			// The expression axis really moved — to a value this
+			// interpreter cannot know. Leaving its previous
+			// position in place would price the NEXT move from
+			// a start it does not have.
+			for (const a of AXES) {
+				if (targets[a].expression) {
+					pos[a] = null;
+				}
+			}
+			positionKnownOnce = true;
 			applyTargets();
 			continue;
 		}
@@ -710,13 +1132,15 @@ function interpretProgram(text, options) {
 		}
 
 		// --- Unsupported or unknown motion modes ------------------
-		if (effectiveMotion === 'CIP' || effectiveMotion === 'G33') {
+		// CT is modal like CIP and G33: once selected it governs
+		// later axis-only blocks too, so it is part of the motion
+		// state (set above), not a per-block keyword check.
+		if (
+			effectiveMotion === 'CIP' ||
+			effectiveMotion === 'G33' ||
+			effectiveMotion === 'CT'
+		) {
 			markUninterpreted('unsupported-motion', li, effectiveMotion);
-			applyTargets();
-			continue;
-		}
-		if (keywords.has('CT')) {
-			markUninterpreted('unsupported-motion', li, 'CT');
 			applyTargets();
 			continue;
 		}
@@ -736,7 +1160,8 @@ function interpretProgram(text, options) {
 			// travel for the unknown axes. Once some axis is
 			// known, an unknown delta means real travel is being
 			// missed, and the block is honestly uninterpreted.
-			const virgin = AXES.every((a) => pos[a] === null);
+			const virgin =
+				!positionKnownOnce && AXES.every((a) => pos[a] === null);
 			const d = { X: 0, Y: 0, Z: 0 };
 			let unknownDelta = false;
 			for (const a of AXES) {
@@ -840,6 +1265,15 @@ function interpretProgram(text, options) {
 			}
 		}
 		if (endUnknown) {
+			markUninterpreted('no-start-position', li, null);
+			applyTargets();
+			continue;
+		}
+		// A known endpoint does not make the move measurable
+		// when an explicitly moved axis starts from an unknown
+		// position — the helical rise along the plane normal is
+		// the usual case, and its start is checked nowhere else.
+		if (targets[P.w].present && startM[P.w] === null) {
 			markUninterpreted('no-start-position', li, null);
 			applyTargets();
 			continue;

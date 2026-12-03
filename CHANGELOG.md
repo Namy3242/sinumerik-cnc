@@ -6,6 +6,42 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.12.2]
+
+- Machining time estimate correctness fixes (from Copilot
+  review of 0.12.0), all in the position interpreter:
+  - Expressions are consumed whole and recognized across
+    spaces: `X=OFFSET_X10` no longer leaks a literal `X10`,
+    and `X=10 + 5` / `F=600 / 2` are expressions, not literals.
+  - `DIAM90` / `DIAM90A` are scanned as complete keywords
+    (absolute diameter programming was never enabled before),
+    and switching diameter mode converts the stored X
+    position (diameter 100 ↔ radius 50).
+  - Frame checkpoints now trigger on lowercase frame
+    commands and the G058/G059 aliases; a frame change rebases
+    the stored position into the new frame (after
+    `TRANS X100`, reaching X0 is 100 mm of travel, not zero);
+    G53 no longer suppresses the programmable frame — only
+    SUPA does.
+  - Unexpanded motion invalidates the state it may have
+    changed: after a cycle, a subprogram call, or an
+    expression-valued axis, later moves are excluded
+    (`no-start-position`) instead of priced from stale values.
+  - MCALL is modal: it is counted once at its definition and
+    once per execution after a traversing block, and a bare
+    MCALL cancels it without being counted itself.
+  - G94/G95 after G96 end constant cutting speed, and a
+    cutting-speed S value is no longer reused as an rpm;
+    G74/G75 are unpriced special motion instead of inheriting
+    the previous interpolation mode; CT is modal, so
+    continuations stay excluded; a helical arc whose normal
+    axis starts unknown is excluded.
+  - Compact blocks (`G0X0Y0`, `G1X10F600`) are interpreted as
+    motion instead of being mistaken for subprogram calls.
+- Signature help: counting the active argument now walks the
+  document's string spans linearly instead of restarting the
+  span search for every character (no behavior change).
+
 ## [0.12.1]
 
 - Signature help fixes (from Copilot review of 0.11.0): no

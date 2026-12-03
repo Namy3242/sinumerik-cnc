@@ -76,7 +76,9 @@ test('the report lists uninterpreted blocks as excluded', () => {
 	].join('\n');
 	const r = estimateMachiningTime(text);
 	const md = formatEstimateReport(r, 'DRILL.MPF');
-	assert.match(md, /Interpreted 2 of 3 motion-relevant blocks \(67%\)/);
+	// The G1 after the cycle has no known start position (the
+	// cycle is not expanded), so only 1 of 3 blocks is priced.
+	assert.match(md, /Interpreted 1 of 3 motion-relevant blocks \(33%\)/);
 	assert.match(md, /Technology cycles \(not expanded\)/);
 	assert.match(md, /excluded/);
 	assert.match(md, /CYCLE81/);

@@ -236,7 +236,10 @@ test('a cycle call is counted as uninterpreted, by name', () => {
 	assert.strictEqual(r.uninterpretedByKind.cycle, 1);
 	assert.strictEqual(r.uninterpreted[0].detail, 'CYCLE81');
 	assert.strictEqual(r.uninterpreted[0].line, 3);
-	approx(r.coverage, 2 / 3);
+	// The cycle leaves the tool at its retraction plane, so the
+	// following move has no known start and is excluded too.
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+	approx(r.coverage, 1 / 3);
 });
 
 test('a subprogram call is counted as uninterpreted, by name', () => {
@@ -359,4 +362,202 @@ test('tool changes are counted and time is bucketed per tool', () => {
 	const t2 = r.perTool.find((b) => b.tool === 'T2');
 	approx(t1.seconds, 10);
 	approx(t2.seconds, 10);
+});
+
+// --- Regression tests: Copilot review of PR #24 (v0.12.2) -------------
+
+test('scanner: an identifier value is consumed whole (X=OFFSET_X10)', () => {
+	const toks = scanBlockWords('X=OFFSET_X10');
+	const addrs = toks.filter((t) => t.type === 'addr');
+	assert.strictEqual(addrs.length, 1);
+	assert.strictEqual(addrs[0].letter, 'X');
+	assert.strictEqual(addrs[0].literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X=OFFSET_X10 F600');
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+	approx(r.feedDistance, 0);
+});
+
+test('spaced arithmetic is an expression, not a literal (X=10 + 5)', () => {
+	const [x] = scanBlockWords('X=10 + 5').filter((t) => t.letter === 'X');
+	assert.strictEqual(x.literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X10 F=600 / 2');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+});
+
+test('scanner: DIAM90 and DIAM90A are complete keywords', () => {
+	assert.deepStrictEqual(
+		scanBlockWords('DIAM90').map((t) => t.word),
+		['DIAM90']
+	);
+	assert.deepStrictEqual(
+		scanBlockWords('DIAM90A').map((t) => t.word),
+		['DIAM90A']
+	);
+});
+
+test('DIAM90: absolute X values are diameter values', () => {
+	const text = [
+		'G90 G94 G18',
+		'DIAM90',
+		'G0 X100 Z0',
+		'G1 X80 F1000' // diameter 100 -> 80: 20 diameter = 10 mm travel
+	].join('\n');
+	const r = interpretProgram(text);
+	approx(r.feedDistance, 10);
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('lowercase frame commands still checkpoint the frame', () => {
+	const text = [
+		'G90 G94',
+		'scale x2 y2 z2',
+		'G0 X0 Y0',
+		'G1 X10 F600'
+	].join('\n');
+	const r = interpretProgram(text);
+	approx(r.feedDistance, 20);
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('compact blocks are motion, not subprogram calls', () => {
+	const r = interpretProgram('G0X0Y0\nG1X10F600');
+	assert.strictEqual(r.uninterpretedByKind.subprogram, undefined);
+	approx(r.feedDistance, 10);
+	approx(r.feedSeconds, 1);
+});
+
+test('a subprogram call invalidates position and feed', () => {
+	const text = [
+		'G90 G94',
+		'G0 X0 Y0',
+		'MY_SUB',
+		'G0 X0', // re-establishes the position, at unknown feed
+		'G1 X10'
+	].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind.subprogram, 1);
+	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+	approx(r.feedDistance, 0);
+});
+
+test('MCALL re-runs after traversing blocks; a bare MCALL cancels silently', () => {
+	const text = [
+		'G90 G94',
+		'G0 X0 Y0',
+		'MCALL HELPER', // definition: 1 call
+		'G1 X10 F600', // priced, then HELPER runs: +1
+		'G1 X20', // start unknown after HELPER, then HELPER runs: +1
+		'MCALL', // cancellation: no count
+		'G1 X30' // position still unknown
+	].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind.subprogram, 3);
+	approx(r.feedDistance, 10);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 2);
+});
+
+test('a modal cycle (MCALL CYCLE…) re-runs after traversing blocks', () => {
+	const text = [
+		'G90 G94',
+		'G0 X0 Y0 Z10',
+		'MCALL CYCLE81(110, 100, 2, -15, )', // definition: 1
+		'G0 X50', // priced, then the cycle runs: +1
+		'G0 X60', // start unknown, then the cycle runs: +1
+		'MCALL',
+		'G0 X70'
+	].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind.cycle, 3);
+	approx(r.rapidDistance, 50);
+});
+
+test('switching diameter mode converts the stored X position', () => {
+	const off = interpretProgram(
+		['G90 G94 G18', 'DIAMON', 'G0 X100 Z0', 'DIAMOF', 'G1 X40 F600'].join('\n')
+	);
+	approx(off.feedDistance, 10); // radius 50 -> 40
+	const on = interpretProgram(
+		['G90 G94 G18', 'G0 X50 Z0', 'DIAMON', 'G1 X80 F600'].join('\n')
+	);
+	approx(on.feedDistance, 10); // radius 50 = diameter 100 -> 80
+});
+
+test('G94 after G96 ends constant cutting speed', () => {
+	const r = interpretProgram(
+		['G90 G96', 'G0 X0 Z0', 'S200', 'G94', 'G1 X10 F600'].join('\n')
+	);
+	approx(r.feedSeconds, 1);
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('a cutting-speed S is not reused as rpm after G97 + G95', () => {
+	const r = interpretProgram(
+		['G90 G96 S200', 'G0 X0 Z0', 'G97', 'G95', 'G1 Z-10 F0.1'].join('\n')
+	);
+	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+	approx(r.feedSeconds, 0);
+});
+
+test('G74 is unpriced special motion and loses the axis position', () => {
+	const text = [
+		'G90 G94',
+		'G0 X0 Y0',
+		'G1 X100 F600',
+		'G74 X1', // reference point: not a 99 mm feed move to X1
+		'G1 X10 F600'
+	].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind['unsupported-motion'], 1);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+	approx(r.feedDistance, 100);
+});
+
+test('G53 keeps the programmable frame; SUPA bypasses it', () => {
+	const g53 = interpretProgram(
+		['G90 G94', 'SCALE X2 Y2 Z2', 'G0 X0 Y0', 'G53 G91 G1 X10 F600'].join('\n')
+	);
+	approx(g53.feedDistance, 20);
+	const supa = interpretProgram(
+		['G90 G94', 'SCALE X2 Y2 Z2', 'G0 X0 Y0', 'SUPA G91 G1 X10 F600'].join('\n')
+	);
+	approx(supa.feedDistance, 10);
+});
+
+test('a frame change rebases the stored position (TRANS)', () => {
+	const text = ['G90 G94', 'G0 X0 Y0', 'TRANS X100', 'G1 X0 F600'].join('\n');
+	const r = interpretProgram(text);
+	approx(r.feedDistance, 100); // X0 in the shifted frame is 100 mm away
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('a frame change rebases the stored position (ROT)', () => {
+	const text = ['G90 G94', 'G0 X10 Y0', 'ROT Z90', 'G1 X10 Y0 F600'].join('\n');
+	const r = interpretProgram(text);
+	// (10,0) in the rotated frame is (0,-10); the target (10,0)
+	// is the machine point (0,10): distance sqrt(200).
+	approx(r.feedDistance, Math.hypot(10, 10));
+	assert.strictEqual(r.uninterpreted.length, 0);
+});
+
+test('an expression axis value invalidates that axis position', () => {
+	const text = ['G90 G94', 'G0 X0 Y0', 'G1 X=R10 F600', 'G1 X10'].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+	approx(r.feedDistance, 0);
+});
+
+test('CT is modal: axis-only continuations stay unsupported', () => {
+	const text = ['G90 G94', 'G0 X0 Y0', 'G1 X10 F600', 'CT X20', 'X30'].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind['unsupported-motion'], 2);
+	approx(r.feedDistance, 10);
+});
+
+test('a helical arc with an unknown normal-axis start is uninterpreted', () => {
+	const text = ['G90 G94 G17', 'G0 X10 Y0', 'G3 X0 Y10 Z10 I-10 J0 F600'].join('\n');
+	const r = interpretProgram(text);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+	approx(r.feedDistance, 0);
 });

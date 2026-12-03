@@ -58,15 +58,27 @@ function cursorInComment(text, offset) {
  * string spans are skipped for the same reason.
  */
 function activeArgumentAt(code, call, offset) {
-	const spans = stringSpans(code);
-	const inString = (pos) => spans.some(([s, e]) => pos >= s && pos < e);
+	const spans = stringSpans(code); // ascending, non-overlapping
 	const end = call.closeParen === -1
 		? Math.min(offset, code.length)
 		: Math.min(offset, call.closeParen);
 	let depth = 0;
 	let commas = 0;
+	// Signature help runs synchronously on the extension host,
+	// so this scan must stay linear: walk a pointer through the
+	// sorted spans instead of restarting the span search for
+	// every character (O(call length × span count) — a long,
+	// unfinished call in a string-heavy program could stall).
+	let spanIdx = 0;
 	for (let i = call.openParen; i < end; i++) {
-		if (inString(i)) {
+		while (spanIdx < spans.length && i >= spans[spanIdx][1]) {
+			spanIdx++;
+		}
+		if (
+			spanIdx < spans.length &&
+			i >= spans[spanIdx][0] &&
+			i < spans[spanIdx][1]
+		) {
 			continue;
 		}
 		const ch = code[i];
