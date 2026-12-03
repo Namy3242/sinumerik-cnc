@@ -282,6 +282,13 @@ move through the values that need editing.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.12.1
+
+Signature help fixes: no signature inside a comment after an
+unfinished call, the later call wins when an earlier one is
+still unclosed, and an omitted first argument now activates
+the second argument.
+
 ### 0.12.0
 
 Added the Estimate Machining Time command: a Tier 1 estimate
