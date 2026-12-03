@@ -4,7 +4,7 @@
   "displayName": "sinumerik_cnc",
   "description": "this extension is for SIEMENS CNC code.",
   "license": "MIT",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -40,6 +40,11 @@
         "command": "sinumerik.showToolList",
         "title": "Show Tool List",
         "category": "SINUMERIK"
+      },
+      {
+        "command": "sinumerik.estimateMachiningTime",
+        "title": "Estimate Machining Time",
+        "category": "SINUMERIK"
       }
     ],
     "configuration": {
@@ -56,6 +61,18 @@
           "default": 10,
           "minimum": 1,
           "description": "Increment between consecutive block numbers assigned by the Renumber Block Numbers command."
+        },
+        "sinumerik.estimate.rapidRate": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1,
+          "description": "Rapid traverse rate in mm/min used by the Estimate Machining Time command to price G0 moves."
+        },
+        "sinumerik.estimate.toolChangeSeconds": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "description": "Seconds charged per tool change by the Estimate Machining Time command."
         },
         "sinumerik.format.uppercaseKeywords": {
           "type": "boolean",

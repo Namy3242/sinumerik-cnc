@@ -87,6 +87,7 @@ const { checkMcall } = require('./src/mcall');
 const { signatureHelpAt, signatureInfo } = require('./src/signature');
 const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
+const { estimateMachiningTime, formatEstimateReport } = require('./src/estimate');
 const { formatProgram } = require('./src/format');
 const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
@@ -734,6 +735,27 @@ function activate(context) {
 			const report = await vscode.workspace.openTextDocument({
 				language: 'markdown',
 				content: formatToolReport(entries, sourceName)
+			});
+			await vscode.window.showTextDocument(report, { preview: true });
+		})
+	);
+
+	// --- Machining time estimate -----------------------------------
+	context.subscriptions.push(
+		vscode.commands.registerCommand('sinumerik.estimateMachiningTime', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.document.languageId !== 'sinumerik') {
+				return;
+			}
+			const config = vscode.workspace.getConfiguration('sinumerik');
+			const result = estimateMachiningTime(editor.document.getText(), {
+				rapidRate: config.get('estimate.rapidRate', 30000),
+				toolChangeSeconds: config.get('estimate.toolChangeSeconds', 8)
+			});
+			const sourceName = editor.document.fileName.split(/[\\/]/).pop();
+			const report = await vscode.workspace.openTextDocument({
+				language: 'markdown',
+				content: formatEstimateReport(result, sourceName)
 			});
 			await vscode.window.showTextDocument(report, { preview: true });
 		})
