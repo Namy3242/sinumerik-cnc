@@ -124,3 +124,28 @@ test('sampleFrames covers the timeline monotonically', () => {
 	}
 	assert.deepStrictEqual(sampleFrames(tl, 0), []);
 });
+
+test('an axis that was never positioned samples as null, not as 0', () => {
+	const tl = buildTimeline('G90 G94\nG0 X0 Y0\nG1 X10 F600');
+	const mid = sampleAt(tl, tl.totalSeconds / 2);
+	assert.strictEqual(mid.Z, null);
+	assert.ok(Math.abs(mid.X - 5) < 1e-9);
+});
+
+test('positions invalidated by a cycle stay null in the timeline', () => {
+	const tl = buildTimeline(
+		'G90 G0 X0 Y20\nCYCLE81(110, 100, 2, -15)\nG4 F2'
+	);
+	const dwell = tl.segments.find((s) => s.kind === 'dwell');
+	assert.ok(dwell);
+	assert.strictEqual(dwell.from.X, null);
+	assert.strictEqual(dwell.from.Y, null);
+	const s = sampleAt(tl, dwell.start + 1);
+	assert.strictEqual(s.X, null);
+	assert.strictEqual(s.Y, null);
+});
+
+test('control-flow blocks are propagated to the timeline report', () => {
+	const tl = buildTimeline('G90\nIF 0\nG0 X0\nENDIF\nG0 X10');
+	assert.ok(tl.controlFlowBlocks >= 1);
+});

@@ -34,85 +34,28 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   the store, so programs using global user variables resolve
   against them. Duplicate names and unreadable DEF lines are
   reported as diagnostics, never silently dropped.
+- Playback review fixes (Copilot review of 0.15.0): the
+  interpreter treats NC word operators (DIV, MOD, …) as
+  expression continuations and EX exponents as part of a
+  literal, and marks the G90/G91 mode unknown after an
+  unexpanded call until a block restates it; the materializer
+  recognizes combined block-number tokens (N10 DEF …),
+  refuses to partially materialize lines containing indirect
+  programming (G[8]=…), normalizes EX literals, and
+  invalidates a variable whose assignment cannot be resolved
+  instead of keeping its stale value; the variable store
+  accepts CRLF input, parses both operands of OR / AND,
+  validates function argument counts, and no longer publishes
+  a DEF whose initializer fails to convert; playback keeps
+  interpreter-invalidated (null) coordinates null instead of
+  resurrecting the last known value or interpolating from 0,
+  and reports the control-flow blocks the interpreter
+  counted; the DRO player escapes definition-file diagnostics
+  before inserting them as HTML, labels its editor and seek
+  slider, and resets its highlight and timestamp state on
+  rebuild and at natural completion; the TEST_SUB sample's
+  rounded corners are G3 (90°), not G2 (270°).
 
-
-## [0.12.2]
-
-- Machining time estimate correctness fixes (from Copilot
-  review of 0.12.0), all in the position interpreter:
-  - Expressions are consumed whole and recognized across
-    spaces: `X=OFFSET_X10` no longer leaks a literal `X10`,
-    and `X=10 + 5` / `F=600 / 2` are expressions, not literals.
-  - `DIAM90` / `DIAM90A` are scanned as complete keywords
-    (absolute diameter programming was never enabled before),
-    and switching diameter mode converts the stored X
-    position (diameter 100 ↔ radius 50).
-  - Frame checkpoints now trigger on lowercase frame
-    commands and the G058/G059 aliases; a frame change rebases
-    the stored position into the new frame (after
-    `TRANS X100`, reaching X0 is 100 mm of travel, not zero);
-    G53 no longer suppresses the programmable frame — only
-    SUPA does.
-  - Unexpanded motion invalidates the state it may have
-    changed: after a cycle, a subprogram call, or an
-    expression-valued axis, later moves are excluded
-    (`no-start-position`) instead of priced from stale values.
-  - MCALL is modal: it is counted once at its definition and
-    once per execution after a traversing block, and a bare
-    MCALL cancels it without being counted itself.
-  - G94/G95 after G96 end constant cutting speed, and a
-    cutting-speed S value is no longer reused as an rpm;
-    G74/G75 are unpriced special motion instead of inheriting
-    the previous interpolation mode; CT is modal, so
-    continuations stay excluded; a helical arc whose normal
-    axis starts unknown is excluded.
-  - Compact blocks (`G0X0Y0`, `G1X10F600`) are interpreted as
-    motion instead of being mistaken for subprogram calls.
-- Signature help: counting the active argument now walks the
-  document's string spans linearly instead of restarting the
-  span search for every character (no behavior change).
-- Further interpreter fixes (from Copilot review of the
-  0.12.2 changes themselves):
-  - Function calls and indexed system variables are consumed
-    as part of the expression: `X=SIN(X10)` and `X=$AA_IM[X10]`
-    no longer leak a literal `X10`.
-  - A frame rebase now propagates unknowns through each axis's
-    actual dependencies: an unknown `SCALE` factor only loses
-    the axes it touches, and after a rotation an axis can be
-    derived from a known perpendicular axis.
-  - A modal call (MCALL) execution pending at end of program
-    is counted and invalidates state, exactly as if another
-    block followed; a center-only full circle (`G2 I… J…`)
-    counts as a traversing block for MCALL.
-  - Under DIAM90, a G91 radius increment now updates the
-    diameter-valued stored X position (a radius increment of
-    10 moves the stored diameter by 20).
-- Still further interpreter fixes (from Copilot re-review of
-  0.12.2):
-  - Tabs count as whitespace in expression consumption and in
-    the numeric lookahead: `X=R1<TAB>+<TAB>X10` stays one
-    expression, and `F=600<TAB>/<TAB>2` is no longer accepted
-    as the literal 600.
-  - Lowercase `diam90a` is the DIAM90A keyword (the suffix
-    check no longer depends on the source case).
-  - A standalone `CT` block is the tangential-transition arc
-    mode, not a subprogram call, so its continuations are
-    excluded as CT.
-  - An unexpanded subprogram call also leaves the feed mode
-    (G93/G94/G95) and constant cutting speed (G96) unknown:
-    later moves stay excluded (`no-feed`) until a block names
-    the group again, instead of being priced with stale modes.
-  - The quoted-name CALL / MCALL fallbacks match
-    case-insensitively and against comment-stripped lines, so
-    `mcall "HELPER"` registers and an MCALL mentioned in a
-    trailing comment no longer reactivates a call.
-  - G74/G75 clear their traversed axes after the stored
-    position is rebased into the current frame, so a retained
-    perpendicular axis cannot resurrect them.
-  - Frame checkpoints with unknown components are compared
-    by identity, not by value: `TRANS X=R1` and `TRANS X=R2`
-    are different frames, and the move after the second is
-    excluded instead of priced from the first's origin.
 
 ## [0.12.1]
 

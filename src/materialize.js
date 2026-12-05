@@ -240,6 +240,49 @@ function parseDef(store, tokens) {
 	return { count: defined, names };
 }
 
+/** Whether the token stream holds an indirect-address
+ *  statement — an address written through brackets, G[8]=…,
+ *  that is not an element assignment to a store array. Such a
+ *  statement changes what the rest of the block means (the
+ *  indirectly selected G group governs the motion), so a line
+ *  containing one must pass through whole, never partially
+ *  materialized. */
+function hasIndirectAddress(store, tokens, start) {
+	for (let i = start; i < tokens.length; i++) {
+		const tok = tokens[i];
+		let bracket = -1;
+		let name = null;
+		if (tok.kind === 'ident' && !store.has(tok.value)) {
+			bracket = i + 1;
+			name = tok.value;
+		} else if (tok.kind === 'dollar' &&
+			tokens[i + 1] && tokens[i + 1].kind === 'ident' &&
+			!isRParam(tokens[i + 1].value)) {
+			bracket = i + 2;
+			name = tokens[i + 1].value;
+		}
+		if (bracket < 0 || !tokens[bracket] ||
+			tokens[bracket].kind !== 'op' || tokens[bracket].value !== '[') {
+			continue;
+		}
+		let depth = 0;
+		let j = bracket;
+		for (; j < tokens.length; j++) {
+			const t = tokens[j];
+			if (t.kind === 'op' && t.value === '[') depth++;
+			if (t.kind === 'op' && t.value === ']') {
+				depth--;
+				if (depth === 0) break;
+			}
+		}
+		const after = tokens[j + 1];
+		if (after && after.kind === 'op' && after.value === '=') {
+			return name;
+		}
+	}
+	return null;
+}
+
 /** Process one line; returns { text, definitions, assignments,
  *  substitutions } and fills `unresolved` on failure. */
 function processLine(store, rawLine, lineIndex, unresolved) {
@@ -258,9 +301,14 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 	if (tokens.length === 0) {
 		return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
 	}
-	// Skip a block number (N…) or a label (NAME:) prefix.
+	// Skip a block number (N…) or a label (NAME:) prefix. The
+	// tokenizer emits a block number as ONE identifier (N10),
+	// so recognize that shape too — otherwise a numbered DEF
+	// or control line is mistaken for plain code.
 	let start = 0;
-	if (tokens[0].kind === 'ident' && tokens[0].value === 'N' &&
+	if (tokens[0].kind === 'ident' && /^N\d+$/.test(tokens[0].value)) {
+		start = 1;
+	} else if (tokens[0].kind === 'ident' && tokens[0].value === 'N' &&
 		tokens[1] && tokens[1].kind === 'number') {
 		start = 2;
 	} else if (tokens[0].kind === 'ident' &&
@@ -279,6 +327,14 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 		if (first.kind === 'ident' && CONTROL_WORDS.has(first.value)) {
 			return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
 		}
+		const indirect = hasIndirectAddress(store, tokens, start);
+		if (indirect !== null) {
+			unresolved.push({
+				line: lineIndex,
+				reason: `indirect programming (${indirect}[...]=) is not materialized`
+			});
+			return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
+		}
 		const edits = [];
 		let assignments = 0;
 		let substitutions = 0;
@@ -287,24 +343,50 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 			const tok = tokens[i];
 			// Assignment to a store variable?
 			if (tok.kind === 'ident' || tok.kind === 'dollar') {
-				const lhs = matchLhs(store, tokens, i);
+				let lhs = null;
+				try {
+					lhs = matchLhs(store, tokens, i);
+				} catch (e) {
+					// The index expression of an indexed
+					// assignment could not be resolved — the
+					// write still happens on the machine, to an
+					// element this layer cannot name, so the
+					// whole variable becomes unknown.
+					if (e instanceof VarError && tok.kind === 'ident' &&
+						store.has(tok.value)) {
+						store.invalidate(tok.value);
+					}
+					throw e;
+				}
 				if (lhs && store.has(lhs.name)) {
 					const entry = store.entry(lhs.name);
 					const ev = new Evaluator(store, tokens, lhs.eqIndex + 1);
 					let value;
 					const rhsTok = tokens[lhs.eqIndex + 1];
 					const afterRhs = tokens[lhs.eqIndex + 2];
-					if (entry && entry.type === 'AXIS' && rhsTok &&
-						rhsTok.kind === 'ident' &&
-						!(afterRhs && afterRhs.kind === 'op')) {
-						// AXIS variables take an axis name, not a
-						// variable reference (AXVAR=Y).
-						value = rhsTok.value;
-						ev.pos = lhs.eqIndex + 2;
-					} else {
-						value = ev.parseExpression();
+					try {
+						if (entry && entry.type === 'AXIS' && rhsTok &&
+							rhsTok.kind === 'ident' &&
+							!(afterRhs && afterRhs.kind === 'op')) {
+							// AXIS variables take an axis name, not a
+							// variable reference (AXVAR=Y).
+							value = rhsTok.value;
+							ev.pos = lhs.eqIndex + 2;
+						} else {
+							value = ev.parseExpression();
+						}
+						store.set(lhs.name, value, lhs.indices);
+					} catch (e) {
+						if (e instanceof VarError) {
+							// An unresolved assignment must not
+							// leave the target's old value in
+							// place: on the machine the variable
+							// now holds something this layer
+							// cannot know.
+							store.invalidate(lhs.name, lhs.indices);
+						}
+						throw e;
 					}
-					store.set(lhs.name, value, lhs.indices);
 					const endTok = tokens[ev.pos - 1];
 					edits.push({ start: tok.start, end: endTok.end, replace: '' });
 					assignments++;
@@ -323,7 +405,25 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 					const endTok = tokens[ev.pos - 1];
 					const singleNumber =
 						ev.pos === i + 3 && firstTok && firstTok.kind === 'number';
-					if (!singleNumber) {
+					if (singleNumber) {
+						// A lone literal needs no substitution —
+						// except the EX form (X=10EX-2): a reader
+						// that only takes the decimal prefix
+						// would see X10, so normalize it to
+						// plain decimal notation.
+						const original = analysis.slice(firstTok.start, endTok.end);
+						if (/EX[+-]?\d+$/i.test(original)) {
+							const replacement = formatNumber(value);
+							if (replacement !== original) {
+								edits.push({
+									start: firstTok.start,
+									end: endTok.end,
+									replace: replacement
+								});
+								substitutions++;
+							}
+						}
+					} else {
 						if (typeof value !== 'number') {
 							throw new VarError(`${tok.value}= needs a numeric value`);
 						}

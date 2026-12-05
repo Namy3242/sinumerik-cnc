@@ -19,8 +19,14 @@
 //
 // Positions are the programmed values the interpreter tracks.
 // An axis that has not been positioned yet samples as null (a
-// display shows "—"); once positioned, an axis keeps its last
-// value across segments that do not move it. Arcs interpolate by
+// display shows "—"); the interpreter's segment snapshots
+// already carry an axis's last value across segments that do
+// not move it. A coordinate the interpreter has invalidated
+// (null — a cycle, a call, an expression moved it somewhere
+// unknown) stays null in the timeline: playback never
+// resurrects a last-known value across an invalidation, and
+// interpolation never invents one either — a segment endpoint
+// that is unknown samples as unknown. Arcs interpolate by
 // angle around the recorded center in their plane, with the
 // out-of-plane axis moving linearly (helical arcs). Under
 // diameter programming an arc's programmed-space path is an
@@ -69,20 +75,16 @@ function buildTimeline(text, options) {
 		collectSegments: true
 	});
 	let t = 0;
-	const last = { X: null, Y: null, Z: null };
 	const segments = (result.segments || []).map((seg) => {
+		// Copy the interpreter's snapshots verbatim: a null
+		// coordinate means the position is unknown there, and
+		// filling it with the last known value would undo the
+		// interpreter's invalidation.
 		const from = {};
 		const to = {};
 		for (const a of AXES) {
-			from[a] = seg.from[a] !== null && seg.from[a] !== undefined
-				? seg.from[a]
-				: last[a];
-			to[a] = seg.to[a] !== null && seg.to[a] !== undefined
-				? seg.to[a]
-				: from[a];
-			if (to[a] !== null) {
-				last[a] = to[a];
-			}
+			from[a] = seg.from[a] === undefined ? null : seg.from[a];
+			to[a] = seg.to[a] === undefined ? null : seg.to[a];
 		}
 		const start = t;
 		t += seg.secs;
@@ -98,6 +100,7 @@ function buildTimeline(text, options) {
 		interpretedBlocks: result.interpretedBlocks,
 		uninterpreted: result.uninterpreted,
 		uninterpretedByKind: result.uninterpretedByKind,
+		controlFlowBlocks: result.controlFlowBlocks,
 		coverage: result.coverage,
 		assumptions: result.assumptions,
 		endPosition: result.endPosition
@@ -112,15 +115,24 @@ function sampleSegment(seg, t) {
 		}
 		const frac = Math.min(1, Math.max(0, (t - seg.start) / seg.secs));
 		const { u, v, w, center } = seg.arc;
-		const ru = seg.from[u] - center.u;
-		const rv = seg.from[v] - center.v;
-		const radius = Math.hypot(ru, rv);
-		const a0 = Math.atan2(rv, ru);
-		const signed = (seg.motion === 'G3' ? 1 : -1) * seg.arc.sweep;
-		const a = a0 + signed * frac;
-		pos[u] = center.u + radius * Math.cos(a);
-		pos[v] = center.v + radius * Math.sin(a);
-		pos[w] = seg.from[w] + (seg.to[w] - seg.from[w]) * frac;
+		if (seg.from[u] === null || seg.from[v] === null) {
+			// The arc's start in its plane is unknown: no
+			// position on the arc can be shown.
+			pos[u] = null;
+			pos[v] = null;
+		} else {
+			const ru = seg.from[u] - center.u;
+			const rv = seg.from[v] - center.v;
+			const radius = Math.hypot(ru, rv);
+			const a0 = Math.atan2(rv, ru);
+			const signed = (seg.motion === 'G3' ? 1 : -1) * seg.arc.sweep;
+			const a = a0 + signed * frac;
+			pos[u] = center.u + radius * Math.cos(a);
+			pos[v] = center.v + radius * Math.sin(a);
+		}
+		pos[w] = seg.from[w] === null || seg.to[w] === null
+			? null
+			: seg.from[w] + (seg.to[w] - seg.from[w]) * frac;
 		const rest = AXES.filter((axis) => axis !== u && axis !== v && axis !== w);
 		for (const axis of rest) {
 			pos[axis] = seg.to[axis];
@@ -138,7 +150,12 @@ function sampleSegment(seg, t) {
 	}
 	const frac = (t - seg.start) / seg.secs;
 	for (const a of AXES) {
-		pos[a] = seg.from[a] + (seg.to[a] - seg.from[a]) * frac;
+		// An unknown endpoint stays unknown: interpolating
+		// from null would silently coerce it to 0 and invent
+		// a position the machine never reported.
+		pos[a] = seg.from[a] === null || seg.to[a] === null
+			? null
+			: seg.from[a] + (seg.to[a] - seg.from[a]) * frac;
 	}
 	return pos;
 }

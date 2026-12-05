@@ -65,7 +65,7 @@
 
 <div class="layout">
 	<div class="panel program-panel">
-		<textarea id="program" spellcheck="false">DEF REAL RADIUS=20
+		<textarea id="program" spellcheck="false" aria-label="NCプログラム">DEF REAL RADIUS=20
 DEF INT FEEDV
 FEEDV=600
 N10 G90 G17 G94
@@ -116,7 +116,7 @@ M30</textarea>
 				</select>
 			</label>
 		</div>
-		<input type="range" id="seek" min="0" max="0" step="0.01" value="0">
+		<input type="range" id="seek" min="0" max="0" step="0.01" value="0" aria-label="再生位置（秒）">
 		<div class="status" id="varPanel" style="display:none; margin-top:10px;">
 			<div class="dim">変数（プログラム終了時点）</div>
 			<div id="varList"></div>
@@ -428,6 +428,7 @@ const KIND_LABELS = {
 	'unsupported-motion': 'Unsupported motion commands (CIP, G33, CT, …)',
 	'no-feed': 'Feed moves without a known feed rate',
 	'no-start-position': 'Moves before the start position is known',
+	'unknown-mode': 'Moves while the G90/G91 mode is unknown (after an unexpanded call)',
 	'no-motion-mode': 'Axis words without a motion command (G0/G1/G2/G3)',
 	'inverse-time-feed': 'Inverse-time feed (G93)',
 	'dwell-revolutions': 'Dwell in spindle revolutions (G4 S…)',
@@ -2031,6 +2032,15 @@ function bracketEnd(line, pos) {
  * - a system variable starts with "$" ($AA_IM, $TC_DP…), which
  *   is part of the term that follows it, not a term of its own.
  */
+// NC word operators (Job Planning §1.7): they continue an
+// expression exactly like symbolic operators do. A scanner
+// that does not know them stops mid-expression — X=10 DIV 2
+// reads as the literal 10, and X=R1 DIV X10 lets the trailing
+// X10 be scanned as a fresh literal address.
+const WORD_OPERATORS = new Set([
+	'DIV', 'MOD', 'AND', 'OR', 'XOR', 'B_AND', 'B_OR', 'B_XOR'
+]);
+
 function expressionEnd(line, pos) {
 	let k = pos;
 	let needOperator = false;
@@ -2055,6 +2065,18 @@ function expressionEnd(line, pos) {
 			k = bracketEnd(line, k);
 			needOperator = true;
 			continue;
+		}
+		if (needOperator && /[A-Za-z_]/.test(ch)) {
+			// A word operator continues the expression; any
+			// other word after a completed term is a new word
+			// and ends it (handled by the break below).
+			const wm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(k));
+			if (wm && WORD_OPERATORS.has(wm[0].toUpperCase())) {
+				k += wm[0].length;
+				needOperator = false;
+				canSuffix = false;
+				continue;
+			}
 		}
 		if (needOperator) {
 			break;
@@ -2124,7 +2146,7 @@ function parseValue(line, pos) {
 		}
 		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, k) };
 	}
-	const m = /^[+-]?(\d+\.?\d*|\.\d+)/.exec(line.slice(k));
+	const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(EX[+-]?\d+)?/i.exec(line.slice(k));
 	if (!m) {
 		if (hadEquals) {
 			// e.g. X=-R1: an expression starting with an operator.
@@ -2139,15 +2161,27 @@ function parseValue(line, pos) {
 		look++;
 	}
 	const spacedCh = line[look];
+	const wordAt = (p) => {
+		const wm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(p));
+		return wm ? wm[0].toUpperCase() : null;
+	};
 	if (
-		(nextCh !== undefined && /[+\-*/%^(\[]/.test(nextCh)) ||
-		(look > endNum && spacedCh !== undefined && /[+\-*/%^]/.test(spacedCh))
+		(nextCh !== undefined &&
+			(/[+\-*/%^(\[]/.test(nextCh) || WORD_OPERATORS.has(wordAt(endNum)))) ||
+		(look > endNum && spacedCh !== undefined &&
+			(/[+\-*/%^]/.test(spacedCh) || WORD_OPERATORS.has(wordAt(look))))
 	) {
 		// An expression that starts with a number, e.g. X10+5 or
-		// X=10 + 5. Consume it whole (see expressionEnd).
+		// X=10 + 5 or X=10 DIV 2. Consume it whole (see
+		// expressionEnd).
 		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, endNum) };
 	}
-	return { hasValue: true, literal: true, value: parseFloat(m[0]), next: endNum };
+	// An EX exponent belongs to the literal (X=10EX-2 is 0.1,
+	// not 10 followed by a word).
+	const value = m[2]
+		? parseFloat(m[1]) * Math.pow(10, parseInt(m[2].slice(2), 10))
+		: parseFloat(m[1]);
+	return { hasValue: true, literal: true, value, next: endNum };
 }
 
 /**
@@ -2718,6 +2752,7 @@ function interpretProgram(text, options) {
 	let motion = null; // 'G0' | 'G1' | 'G2' | 'G3' | 'CIP' | 'G33' | null
 	let dimMode = 'G90';
 	let dimSet = false;
+	let dimModeKnown = true; // false after an unexpanded call
 	let plane = 'G17';
 	let planeSet = false;
 	let feedMode = 'G94'; // 'G94' | 'G95' | 'G93'
@@ -2797,6 +2832,9 @@ function interpretProgram(text, options) {
 		// does not restore them.
 		feedModeKnown = false;
 		cssKnown = false;
+		// The same holds for G90/G91: the stored dimMode is
+		// untrusted until a block names the group again.
+		dimModeKnown = false;
 	};
 
 	// Diameter factors for the transverse axis X (manual §2.8.4.6):
@@ -3030,6 +3068,7 @@ function interpretProgram(text, options) {
 			} else if (g === 90 || g === 91) {
 				dimMode = `G${g}`;
 				dimSet = true;
+				dimModeKnown = true;
 			} else if (g === 17 || g === 18 || g === 19) {
 				plane = `G${g}`;
 				planeSet = true;
@@ -3250,6 +3289,21 @@ function interpretProgram(text, options) {
 			}
 			positionKnownOnce = true;
 			applyTargets();
+			continue;
+		}
+		if (!dimModeKnown) {
+			// An unexpanded call may have switched G90/G91, so
+			// until a block names the group again an axis word
+			// can be read neither as an absolute target nor as
+			// an increment — and the axes it names end up at
+			// unknown positions either way.
+			markUninterpreted('unknown-mode', li, 'G90/G91');
+			for (const a of AXES) {
+				if (targets[a].present && !targets[a].expression) {
+					pos[a] = null;
+				}
+			}
+			positionKnownOnce = true;
 			continue;
 		}
 		if (diamAxisSpecific && axisToks.includes('X')) {
@@ -3887,6 +3941,49 @@ function parseDef(store, tokens) {
 	return { count: defined, names };
 }
 
+/** Whether the token stream holds an indirect-address
+ *  statement — an address written through brackets, G[8]=…,
+ *  that is not an element assignment to a store array. Such a
+ *  statement changes what the rest of the block means (the
+ *  indirectly selected G group governs the motion), so a line
+ *  containing one must pass through whole, never partially
+ *  materialized. */
+function hasIndirectAddress(store, tokens, start) {
+	for (let i = start; i < tokens.length; i++) {
+		const tok = tokens[i];
+		let bracket = -1;
+		let name = null;
+		if (tok.kind === 'ident' && !store.has(tok.value)) {
+			bracket = i + 1;
+			name = tok.value;
+		} else if (tok.kind === 'dollar' &&
+			tokens[i + 1] && tokens[i + 1].kind === 'ident' &&
+			!isRParam(tokens[i + 1].value)) {
+			bracket = i + 2;
+			name = tokens[i + 1].value;
+		}
+		if (bracket < 0 || !tokens[bracket] ||
+			tokens[bracket].kind !== 'op' || tokens[bracket].value !== '[') {
+			continue;
+		}
+		let depth = 0;
+		let j = bracket;
+		for (; j < tokens.length; j++) {
+			const t = tokens[j];
+			if (t.kind === 'op' && t.value === '[') depth++;
+			if (t.kind === 'op' && t.value === ']') {
+				depth--;
+				if (depth === 0) break;
+			}
+		}
+		const after = tokens[j + 1];
+		if (after && after.kind === 'op' && after.value === '=') {
+			return name;
+		}
+	}
+	return null;
+}
+
 /** Process one line; returns { text, definitions, assignments,
  *  substitutions } and fills `unresolved` on failure. */
 function processLine(store, rawLine, lineIndex, unresolved) {
@@ -3905,9 +4002,14 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 	if (tokens.length === 0) {
 		return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
 	}
-	// Skip a block number (N…) or a label (NAME:) prefix.
+	// Skip a block number (N…) or a label (NAME:) prefix. The
+	// tokenizer emits a block number as ONE identifier (N10),
+	// so recognize that shape too — otherwise a numbered DEF
+	// or control line is mistaken for plain code.
 	let start = 0;
-	if (tokens[0].kind === 'ident' && tokens[0].value === 'N' &&
+	if (tokens[0].kind === 'ident' && /^N\d+$/.test(tokens[0].value)) {
+		start = 1;
+	} else if (tokens[0].kind === 'ident' && tokens[0].value === 'N' &&
 		tokens[1] && tokens[1].kind === 'number') {
 		start = 2;
 	} else if (tokens[0].kind === 'ident' &&
@@ -3926,6 +4028,14 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 		if (first.kind === 'ident' && CONTROL_WORDS.has(first.value)) {
 			return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
 		}
+		const indirect = hasIndirectAddress(store, tokens, start);
+		if (indirect !== null) {
+			unresolved.push({
+				line: lineIndex,
+				reason: `indirect programming (${indirect}[...]=) is not materialized`
+			});
+			return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
+		}
 		const edits = [];
 		let assignments = 0;
 		let substitutions = 0;
@@ -3934,24 +4044,50 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 			const tok = tokens[i];
 			// Assignment to a store variable?
 			if (tok.kind === 'ident' || tok.kind === 'dollar') {
-				const lhs = matchLhs(store, tokens, i);
+				let lhs = null;
+				try {
+					lhs = matchLhs(store, tokens, i);
+				} catch (e) {
+					// The index expression of an indexed
+					// assignment could not be resolved — the
+					// write still happens on the machine, to an
+					// element this layer cannot name, so the
+					// whole variable becomes unknown.
+					if (e instanceof VarError && tok.kind === 'ident' &&
+						store.has(tok.value)) {
+						store.invalidate(tok.value);
+					}
+					throw e;
+				}
 				if (lhs && store.has(lhs.name)) {
 					const entry = store.entry(lhs.name);
 					const ev = new Evaluator(store, tokens, lhs.eqIndex + 1);
 					let value;
 					const rhsTok = tokens[lhs.eqIndex + 1];
 					const afterRhs = tokens[lhs.eqIndex + 2];
-					if (entry && entry.type === 'AXIS' && rhsTok &&
-						rhsTok.kind === 'ident' &&
-						!(afterRhs && afterRhs.kind === 'op')) {
-						// AXIS variables take an axis name, not a
-						// variable reference (AXVAR=Y).
-						value = rhsTok.value;
-						ev.pos = lhs.eqIndex + 2;
-					} else {
-						value = ev.parseExpression();
+					try {
+						if (entry && entry.type === 'AXIS' && rhsTok &&
+							rhsTok.kind === 'ident' &&
+							!(afterRhs && afterRhs.kind === 'op')) {
+							// AXIS variables take an axis name, not a
+							// variable reference (AXVAR=Y).
+							value = rhsTok.value;
+							ev.pos = lhs.eqIndex + 2;
+						} else {
+							value = ev.parseExpression();
+						}
+						store.set(lhs.name, value, lhs.indices);
+					} catch (e) {
+						if (e instanceof VarError) {
+							// An unresolved assignment must not
+							// leave the target's old value in
+							// place: on the machine the variable
+							// now holds something this layer
+							// cannot know.
+							store.invalidate(lhs.name, lhs.indices);
+						}
+						throw e;
 					}
-					store.set(lhs.name, value, lhs.indices);
 					const endTok = tokens[ev.pos - 1];
 					edits.push({ start: tok.start, end: endTok.end, replace: '' });
 					assignments++;
@@ -3970,7 +4106,25 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 					const endTok = tokens[ev.pos - 1];
 					const singleNumber =
 						ev.pos === i + 3 && firstTok && firstTok.kind === 'number';
-					if (!singleNumber) {
+					if (singleNumber) {
+						// A lone literal needs no substitution —
+						// except the EX form (X=10EX-2): a reader
+						// that only takes the decimal prefix
+						// would see X10, so normalize it to
+						// plain decimal notation.
+						const original = analysis.slice(firstTok.start, endTok.end);
+						if (/EX[+-]?\d+$/i.test(original)) {
+							const replacement = formatNumber(value);
+							if (replacement !== original) {
+								edits.push({
+									start: firstTok.start,
+									end: endTok.end,
+									replace: replacement
+								});
+								substitutions++;
+							}
+						}
+					} else {
 						if (typeof value !== 'number') {
 							throw new VarError(`${tok.value}= needs a numeric value`);
 						}
@@ -4845,8 +4999,14 @@ __modules["playback"] = function (module, exports, require) {
 //
 // Positions are the programmed values the interpreter tracks.
 // An axis that has not been positioned yet samples as null (a
-// display shows "—"); once positioned, an axis keeps its last
-// value across segments that do not move it. Arcs interpolate by
+// display shows "—"); the interpreter's segment snapshots
+// already carry an axis's last value across segments that do
+// not move it. A coordinate the interpreter has invalidated
+// (null — a cycle, a call, an expression moved it somewhere
+// unknown) stays null in the timeline: playback never
+// resurrects a last-known value across an invalidation, and
+// interpolation never invents one either — a segment endpoint
+// that is unknown samples as unknown. Arcs interpolate by
 // angle around the recorded center in their plane, with the
 // out-of-plane axis moving linearly (helical arcs). Under
 // diameter programming an arc's programmed-space path is an
@@ -4895,20 +5055,16 @@ function buildTimeline(text, options) {
 		collectSegments: true
 	});
 	let t = 0;
-	const last = { X: null, Y: null, Z: null };
 	const segments = (result.segments || []).map((seg) => {
+		// Copy the interpreter's snapshots verbatim: a null
+		// coordinate means the position is unknown there, and
+		// filling it with the last known value would undo the
+		// interpreter's invalidation.
 		const from = {};
 		const to = {};
 		for (const a of AXES) {
-			from[a] = seg.from[a] !== null && seg.from[a] !== undefined
-				? seg.from[a]
-				: last[a];
-			to[a] = seg.to[a] !== null && seg.to[a] !== undefined
-				? seg.to[a]
-				: from[a];
-			if (to[a] !== null) {
-				last[a] = to[a];
-			}
+			from[a] = seg.from[a] === undefined ? null : seg.from[a];
+			to[a] = seg.to[a] === undefined ? null : seg.to[a];
 		}
 		const start = t;
 		t += seg.secs;
@@ -4924,6 +5080,7 @@ function buildTimeline(text, options) {
 		interpretedBlocks: result.interpretedBlocks,
 		uninterpreted: result.uninterpreted,
 		uninterpretedByKind: result.uninterpretedByKind,
+		controlFlowBlocks: result.controlFlowBlocks,
 		coverage: result.coverage,
 		assumptions: result.assumptions,
 		endPosition: result.endPosition
@@ -4938,15 +5095,24 @@ function sampleSegment(seg, t) {
 		}
 		const frac = Math.min(1, Math.max(0, (t - seg.start) / seg.secs));
 		const { u, v, w, center } = seg.arc;
-		const ru = seg.from[u] - center.u;
-		const rv = seg.from[v] - center.v;
-		const radius = Math.hypot(ru, rv);
-		const a0 = Math.atan2(rv, ru);
-		const signed = (seg.motion === 'G3' ? 1 : -1) * seg.arc.sweep;
-		const a = a0 + signed * frac;
-		pos[u] = center.u + radius * Math.cos(a);
-		pos[v] = center.v + radius * Math.sin(a);
-		pos[w] = seg.from[w] + (seg.to[w] - seg.from[w]) * frac;
+		if (seg.from[u] === null || seg.from[v] === null) {
+			// The arc's start in its plane is unknown: no
+			// position on the arc can be shown.
+			pos[u] = null;
+			pos[v] = null;
+		} else {
+			const ru = seg.from[u] - center.u;
+			const rv = seg.from[v] - center.v;
+			const radius = Math.hypot(ru, rv);
+			const a0 = Math.atan2(rv, ru);
+			const signed = (seg.motion === 'G3' ? 1 : -1) * seg.arc.sweep;
+			const a = a0 + signed * frac;
+			pos[u] = center.u + radius * Math.cos(a);
+			pos[v] = center.v + radius * Math.sin(a);
+		}
+		pos[w] = seg.from[w] === null || seg.to[w] === null
+			? null
+			: seg.from[w] + (seg.to[w] - seg.from[w]) * frac;
 		const rest = AXES.filter((axis) => axis !== u && axis !== v && axis !== w);
 		for (const axis of rest) {
 			pos[axis] = seg.to[axis];
@@ -4964,7 +5130,12 @@ function sampleSegment(seg, t) {
 	}
 	const frac = (t - seg.start) / seg.secs;
 	for (const a of AXES) {
-		pos[a] = seg.from[a] + (seg.to[a] - seg.from[a]) * frac;
+		// An unknown endpoint stays unknown: interpolating
+		// from null would silently coerce it to 0 and invent
+		// a position the machine never reported.
+		pos[a] = seg.from[a] === null || seg.to[a] === null
+			? null
+			: seg.from[a] + (seg.to[a] - seg.from[a]) * frac;
 	}
 	return pos;
 }
@@ -6414,7 +6585,7 @@ function tokenize(text) {
 	let i = 0;
 	while (i < text.length) {
 		const ch = text[i];
-		if (ch === ' ' || ch === '\t') {
+		if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
 			i++;
 			continue;
 		}
@@ -6621,12 +6792,16 @@ function createStore() {
 				dims: dims || null,
 				values: new Array(count).fill(defaultFor(type))
 			};
-			vars.set(key, entry);
+			// Convert the initializers BEFORE publishing the
+			// entry: if one fails to convert, the name must stay
+			// undefined rather than defined with default values
+			// a later expression would silently read.
 			if (initValues) {
 				for (let k = 0; k < Math.min(initValues.length, count); k++) {
 					entry.values[k] = convert(entry, initValues[k]);
 				}
 			}
+			vars.set(key, entry);
 			return entry;
 		},
 		/** Whether a name is usable (declared, or an R parameter). */
@@ -6660,6 +6835,26 @@ function createStore() {
 				throw new VarError(`unknown variable ${name}`);
 			}
 			entry.values[flatIndex(entry, indices)] = convert(entry, value);
+		},
+		/** Mark a value unknown — after an assignment whose
+		 *  right-hand side could not be resolved, later reads
+		 *  must fail instead of returning the stale old value.
+		 *  With indices, only that element; otherwise the
+		 *  whole variable. Unknown names are ignored. */
+		invalidate(name, indices) {
+			const entry = entryFor(name);
+			if (!entry) {
+				return;
+			}
+			if (indices) {
+				try {
+					entry.values[flatIndex(entry, indices)] = undefined;
+					return;
+				} catch (e) {
+					// fall through: invalidate the whole entry
+				}
+			}
+			entry.values.fill(undefined);
 		},
 		/** Plain-object snapshot: scalars as values, arrays nested. */
 		snapshot() {
@@ -6718,6 +6913,16 @@ const FUNCTIONS = {
 	MINVAL: (a) => Math.min(a[0], a[1]),
 	MAXVAL: (a) => Math.max(a[0], a[1]),
 	BOUND: (a) => (a[2] >= a[0] && a[2] <= a[1] ? a[2] : 0)
+};
+
+// Argument counts (manual §1.3 / §1.6): a call with missing or
+// extra arguments is an error, never a silent default — an
+// unchecked BOUND(0,10) would otherwise "evaluate" to 0 and
+// materialize into a real axis move to 0.
+const FUNCTION_ARITY = {
+	SIN: 1, COS: 1, TAN: 1, ASIN: 1, ACOS: 1, ATAN2: 2,
+	SQRT: 1, ABS: 1, POT: 1, TRUNC: 1, ROUND: 1, LN: 1, EXP: 1,
+	MINVAL: 2, MAXVAL: 2, BOUND: 3
 };
 
 function asNumber(value) {
@@ -6827,7 +7032,10 @@ class Evaluator {
 		let left = this.parseXor();
 		while (this.isWord('OR')) {
 			this.next();
-			left = asBool(left) || asBool(this.parseXor());
+			// Parse the right operand BEFORE combining: JS
+			// short-circuiting must not leave its tokens unread.
+			const right = this.parseXor();
+			left = asBool(left) || asBool(right);
 		}
 		return left;
 	}
@@ -6845,7 +7053,10 @@ class Evaluator {
 		let left = this.parseBOr();
 		while (this.isWord('AND')) {
 			this.next();
-			left = asBool(left) && asBool(this.parseBOr());
+			// Parse the right operand BEFORE combining: JS
+			// short-circuiting must not leave its tokens unread.
+			const right = this.parseBOr();
+			left = asBool(left) && asBool(right);
 		}
 		return left;
 	}
@@ -6983,6 +7194,11 @@ class Evaluator {
 					}
 				}
 				this.expectOp(')');
+				if (args.length !== FUNCTION_ARITY[name]) {
+					throw new VarError(
+						`${name} takes ${FUNCTION_ARITY[name]} argument(s), got ${args.length}`
+					);
+				}
 				return FUNCTIONS[name](args);
 			}
 			if (name === 'TRUE') return true;
@@ -7328,6 +7544,12 @@ function fmt(v) {
 	return s + Math.abs(v).toFixed(3).padStart(7, '0');
 }
 
+function esc(s) {
+	return String(s).replace(/[&<>"']/g, (c) => ({
+		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+	}[c]));
+}
+
 function build() {
 	const text = $('program').value;
 	programLines = text.split('\n');
@@ -7367,7 +7589,7 @@ function build() {
 		if (rep.diagnostics.length > 0) {
 			cov += '<br><span class="warn">定義ファイルの診断 ' + rep.diagnostics.length +
 				' 件： ' + rep.diagnostics.map((d) =>
-					d.file + ' 行' + (d.line + 1) + '（' + d.reason + '）').join(' / ') + '</span>';
+					esc(d.file) + ' 行' + (d.line + 1) + '（' + esc(d.reason) + '）').join(' / ') + '</span>';
 		}
 		$('defStatus').textContent = definitionFiles.length +
 			' ファイル / 変数 ' + rep.defined + ' 件を定義';
@@ -7375,6 +7597,10 @@ function build() {
 	if (mat && mat.unresolved.length > 0) {
 		cov += '<br><span class="warn">解決できない式 ' + mat.unresolved.length +
 			' 件（行 ' + mat.unresolved.map((u) => u.line + 1).join(', ') + '）</span>';
+	}
+	if (timeline.controlFlowBlocks > 0) {
+		cov += '<br><span class="warn">制御フロー ' + timeline.controlFlowBlocks +
+			' ブロックは実行されません（条件にかかわらず、中のブロックはそのまま再生されます）</span>';
 	}
 	$('coverage').innerHTML = cov;
 	if (mat) {
@@ -7387,6 +7613,10 @@ function build() {
 	} else {
 		$('varPanel').style.display = 'none';
 	}
+	// The line list was rebuilt above: forget which line was
+	// highlighted, or a timeline that starts on the same line
+	// never gets its highlight back.
+	lastActiveLine = -1;
 	render();
 }
 
@@ -7431,6 +7661,10 @@ function loop(stamp) {
 	if (t >= timeline.totalSeconds) {
 		t = timeline.totalSeconds;
 		playing = false;
+		// No further frame is scheduled after natural
+		// completion, so clear the timestamp here — otherwise
+		// the next play would count the idle time as elapsed.
+		lastStamp = null;
 		$('play').textContent = '▶ 再生';
 	}
 	render();

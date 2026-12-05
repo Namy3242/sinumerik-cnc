@@ -96,6 +96,15 @@ function bracketEnd(line, pos) {
  * - a system variable starts with "$" ($AA_IM, $TC_DP…), which
  *   is part of the term that follows it, not a term of its own.
  */
+// NC word operators (Job Planning §1.7): they continue an
+// expression exactly like symbolic operators do. A scanner
+// that does not know them stops mid-expression — X=10 DIV 2
+// reads as the literal 10, and X=R1 DIV X10 lets the trailing
+// X10 be scanned as a fresh literal address.
+const WORD_OPERATORS = new Set([
+	'DIV', 'MOD', 'AND', 'OR', 'XOR', 'B_AND', 'B_OR', 'B_XOR'
+]);
+
 function expressionEnd(line, pos) {
 	let k = pos;
 	let needOperator = false;
@@ -120,6 +129,18 @@ function expressionEnd(line, pos) {
 			k = bracketEnd(line, k);
 			needOperator = true;
 			continue;
+		}
+		if (needOperator && /[A-Za-z_]/.test(ch)) {
+			// A word operator continues the expression; any
+			// other word after a completed term is a new word
+			// and ends it (handled by the break below).
+			const wm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(k));
+			if (wm && WORD_OPERATORS.has(wm[0].toUpperCase())) {
+				k += wm[0].length;
+				needOperator = false;
+				canSuffix = false;
+				continue;
+			}
 		}
 		if (needOperator) {
 			break;
@@ -189,7 +210,7 @@ function parseValue(line, pos) {
 		}
 		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, k) };
 	}
-	const m = /^[+-]?(\d+\.?\d*|\.\d+)/.exec(line.slice(k));
+	const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(EX[+-]?\d+)?/i.exec(line.slice(k));
 	if (!m) {
 		if (hadEquals) {
 			// e.g. X=-R1: an expression starting with an operator.
@@ -204,15 +225,27 @@ function parseValue(line, pos) {
 		look++;
 	}
 	const spacedCh = line[look];
+	const wordAt = (p) => {
+		const wm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(p));
+		return wm ? wm[0].toUpperCase() : null;
+	};
 	if (
-		(nextCh !== undefined && /[+\-*/%^(\[]/.test(nextCh)) ||
-		(look > endNum && spacedCh !== undefined && /[+\-*/%^]/.test(spacedCh))
+		(nextCh !== undefined &&
+			(/[+\-*/%^(\[]/.test(nextCh) || WORD_OPERATORS.has(wordAt(endNum)))) ||
+		(look > endNum && spacedCh !== undefined &&
+			(/[+\-*/%^]/.test(spacedCh) || WORD_OPERATORS.has(wordAt(look))))
 	) {
 		// An expression that starts with a number, e.g. X10+5 or
-		// X=10 + 5. Consume it whole (see expressionEnd).
+		// X=10 + 5 or X=10 DIV 2. Consume it whole (see
+		// expressionEnd).
 		return { hasValue: true, literal: false, value: null, next: expressionEnd(line, endNum) };
 	}
-	return { hasValue: true, literal: true, value: parseFloat(m[0]), next: endNum };
+	// An EX exponent belongs to the literal (X=10EX-2 is 0.1,
+	// not 10 followed by a word).
+	const value = m[2]
+		? parseFloat(m[1]) * Math.pow(10, parseInt(m[2].slice(2), 10))
+		: parseFloat(m[1]);
+	return { hasValue: true, literal: true, value, next: endNum };
 }
 
 /**
@@ -783,6 +816,7 @@ function interpretProgram(text, options) {
 	let motion = null; // 'G0' | 'G1' | 'G2' | 'G3' | 'CIP' | 'G33' | null
 	let dimMode = 'G90';
 	let dimSet = false;
+	let dimModeKnown = true; // false after an unexpanded call
 	let plane = 'G17';
 	let planeSet = false;
 	let feedMode = 'G94'; // 'G94' | 'G95' | 'G93'
@@ -862,6 +896,9 @@ function interpretProgram(text, options) {
 		// does not restore them.
 		feedModeKnown = false;
 		cssKnown = false;
+		// The same holds for G90/G91: the stored dimMode is
+		// untrusted until a block names the group again.
+		dimModeKnown = false;
 	};
 
 	// Diameter factors for the transverse axis X (manual §2.8.4.6):
@@ -1095,6 +1132,7 @@ function interpretProgram(text, options) {
 			} else if (g === 90 || g === 91) {
 				dimMode = `G${g}`;
 				dimSet = true;
+				dimModeKnown = true;
 			} else if (g === 17 || g === 18 || g === 19) {
 				plane = `G${g}`;
 				planeSet = true;
@@ -1315,6 +1353,21 @@ function interpretProgram(text, options) {
 			}
 			positionKnownOnce = true;
 			applyTargets();
+			continue;
+		}
+		if (!dimModeKnown) {
+			// An unexpanded call may have switched G90/G91, so
+			// until a block names the group again an axis word
+			// can be read neither as an absolute target nor as
+			// an increment — and the axes it names end up at
+			// unknown positions either way.
+			markUninterpreted('unknown-mode', li, 'G90/G91');
+			for (const a of AXES) {
+				if (targets[a].present && !targets[a].expression) {
+					pos[a] = null;
+				}
+			}
+			positionKnownOnce = true;
 			continue;
 		}
 		if (diamAxisSpecific && axisToks.includes('X')) {

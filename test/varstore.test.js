@@ -187,3 +187,74 @@ test('playback: variables join the timeline only when requested', () => {
 	assert.equal(withVars.materialization.variables.LEN, 20);
 	assert.equal(withVars.materialization.unresolved.length, 0);
 });
+
+test('logical operators parse both operands (no short-circuit skip)', () => {
+	const s = createStore();
+	assert.equal(evaluate(s, 'TRUE OR FALSE'), true);
+	assert.equal(evaluate(s, 'FALSE AND TRUE'), false);
+	assert.equal(evaluate(s, 'TRUE OR TRUE'), true);
+	assert.equal(evaluate(s, 'FALSE AND FALSE'), false);
+});
+
+test('function argument counts are validated', () => {
+	const s = createStore();
+	assert.throws(() => evaluate(s, 'BOUND(0,10)'), VarError);
+	assert.throws(() => evaluate(s, 'BOUND(0,10,5,7)'), VarError);
+	assert.throws(() => evaluate(s, 'SIN(1,2)'), VarError);
+	assert.throws(() => evaluate(s, 'ATAN2(1)'), VarError);
+	assert.equal(evaluate(s, 'BOUND(0,10,5)'), 5);
+	assert.equal(evaluate(s, 'BOUND(0,10,50)'), 0);
+});
+
+test('a DEF whose initializer fails to convert leaves the name undefined', () => {
+	const s = createStore();
+	assert.throws(() => s.define('COUNT', 'INT', null, ['bad']), VarError);
+	assert.equal(s.has('COUNT'), false);
+	const m = materializeProgram('DEF INT COUNT="bad"\nG0 X=COUNT');
+	assert.equal(m.unresolved.length, 2);
+	assert.equal('COUNT' in m.variables, false);
+});
+
+test('CRLF programs materialize like LF programs', () => {
+	const m = materializeProgram('DEF REAL A=5\r\nG0 X=A\r\n');
+	assert.equal(m.unresolved.length, 0);
+	assert.match(m.text, /X=5/);
+	const s = createStore();
+	assert.equal(evaluate(s, '1+2\r'), 3);
+});
+
+test('a numbered DEF line defines, and a numbered control line is skipped whole', () => {
+	const m = materializeProgram('N10 DEF REAL LEN=10\nN20 G0 X=LEN');
+	assert.equal(m.unresolved.length, 0);
+	assert.match(m.text.split('\n')[1], /X=10/);
+	const c = materializeProgram('N10 IF 1 R5=99');
+	assert.equal(c.text, 'N10 IF 1 R5=99');
+	// R5 was not executed (an untouched R parameter is either
+	// absent from the snapshot or still at its power-on 0).
+	assert.ok(c.variables.R5 === undefined || c.variables.R5 === 0);
+});
+
+test('an indirect-address statement keeps its whole line unmaterialized', () => {
+	const m = materializeProgram('R2=5\nG[8]=R1 G1 X=R2');
+	const lines = m.text.split('\n');
+	assert.equal(lines[1], 'G[8]=R1 G1 X=R2');
+	assert.equal(m.unresolved.length, 1);
+	assert.match(m.unresolved[0].reason, /indirect/);
+	// An element assignment to a DEF array is not indirect.
+	const a = materializeProgram('DEF REAL ARR[3]\nARR[1]=7\nG0 X=ARR[1]');
+	assert.equal(a.unresolved.length, 0);
+	assert.match(a.text.split('\n')[2], /X=7/);
+});
+
+test('EX literals are normalized to plain decimal notation', () => {
+	const m = materializeProgram('G1 X=10EX-2 F600');
+	assert.match(m.text, /X=0\.1/);
+	assert.equal(m.unresolved.length, 0);
+});
+
+test('an unresolved assignment invalidates the target instead of keeping its old value', () => {
+	const m = materializeProgram('R1=10\nR1=$AA_IW\nG1 X=R1 F600');
+	assert.equal(m.unresolved.length, 2);
+	assert.equal(m.text.split('\n')[2], 'G1 X=R1 F600');
+	assert.equal(m.variables.R1, undefined);
+});

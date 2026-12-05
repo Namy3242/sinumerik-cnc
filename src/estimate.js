@@ -28,6 +28,7 @@ const KIND_LABELS = {
 	'unsupported-motion': 'Unsupported motion commands (CIP, G33, CT, …)',
 	'no-feed': 'Feed moves without a known feed rate',
 	'no-start-position': 'Moves before the start position is known',
+	'unknown-mode': 'Moves while the G90/G91 mode is unknown (after an unexpanded call)',
 	'no-motion-mode': 'Axis words without a motion command (G0/G1/G2/G3)',
 	'inverse-time-feed': 'Inverse-time feed (G93)',
 	'dwell-revolutions': 'Dwell in spindle revolutions (G4 S…)',

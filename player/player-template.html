@@ -65,7 +65,7 @@
 
 <div class="layout">
 	<div class="panel program-panel">
-		<textarea id="program" spellcheck="false">DEF REAL RADIUS=20
+		<textarea id="program" spellcheck="false" aria-label="NCプログラム">DEF REAL RADIUS=20
 DEF INT FEEDV
 FEEDV=600
 N10 G90 G17 G94
@@ -116,7 +116,7 @@ M30</textarea>
 				</select>
 			</label>
 		</div>
-		<input type="range" id="seek" min="0" max="0" step="0.01" value="0">
+		<input type="range" id="seek" min="0" max="0" step="0.01" value="0" aria-label="再生位置（秒）">
 		<div class="status" id="varPanel" style="display:none; margin-top:10px;">
 			<div class="dim">変数（プログラム終了時点）</div>
 			<div id="varList"></div>
@@ -142,6 +142,12 @@ function fmt(v) {
 	if (v === null || v === undefined) return '—.———';
 	const s = v < 0 ? '-' : '+';
 	return s + Math.abs(v).toFixed(3).padStart(7, '0');
+}
+
+function esc(s) {
+	return String(s).replace(/[&<>"']/g, (c) => ({
+		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+	}[c]));
 }
 
 function build() {
@@ -183,7 +189,7 @@ function build() {
 		if (rep.diagnostics.length > 0) {
 			cov += '<br><span class="warn">定義ファイルの診断 ' + rep.diagnostics.length +
 				' 件： ' + rep.diagnostics.map((d) =>
-					d.file + ' 行' + (d.line + 1) + '（' + d.reason + '）').join(' / ') + '</span>';
+					esc(d.file) + ' 行' + (d.line + 1) + '（' + esc(d.reason) + '）').join(' / ') + '</span>';
 		}
 		$('defStatus').textContent = definitionFiles.length +
 			' ファイル / 変数 ' + rep.defined + ' 件を定義';
@@ -191,6 +197,10 @@ function build() {
 	if (mat && mat.unresolved.length > 0) {
 		cov += '<br><span class="warn">解決できない式 ' + mat.unresolved.length +
 			' 件（行 ' + mat.unresolved.map((u) => u.line + 1).join(', ') + '）</span>';
+	}
+	if (timeline.controlFlowBlocks > 0) {
+		cov += '<br><span class="warn">制御フロー ' + timeline.controlFlowBlocks +
+			' ブロックは実行されません（条件にかかわらず、中のブロックはそのまま再生されます）</span>';
 	}
 	$('coverage').innerHTML = cov;
 	if (mat) {
@@ -203,6 +213,10 @@ function build() {
 	} else {
 		$('varPanel').style.display = 'none';
 	}
+	// The line list was rebuilt above: forget which line was
+	// highlighted, or a timeline that starts on the same line
+	// never gets its highlight back.
+	lastActiveLine = -1;
 	render();
 }
 
@@ -247,6 +261,10 @@ function loop(stamp) {
 	if (t >= timeline.totalSeconds) {
 		t = timeline.totalSeconds;
 		playing = false;
+		// No further frame is scheduled after natural
+		// completion, so clear the timestamp here — otherwise
+		// the next play would count the idle time as elapsed.
+		lastStamp = null;
 		$('play').textContent = '▶ 再生';
 	}
 	render();

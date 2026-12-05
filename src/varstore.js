@@ -31,7 +31,7 @@ function tokenize(text) {
 	let i = 0;
 	while (i < text.length) {
 		const ch = text[i];
-		if (ch === ' ' || ch === '\t') {
+		if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
 			i++;
 			continue;
 		}
@@ -238,12 +238,16 @@ function createStore() {
 				dims: dims || null,
 				values: new Array(count).fill(defaultFor(type))
 			};
-			vars.set(key, entry);
+			// Convert the initializers BEFORE publishing the
+			// entry: if one fails to convert, the name must stay
+			// undefined rather than defined with default values
+			// a later expression would silently read.
 			if (initValues) {
 				for (let k = 0; k < Math.min(initValues.length, count); k++) {
 					entry.values[k] = convert(entry, initValues[k]);
 				}
 			}
+			vars.set(key, entry);
 			return entry;
 		},
 		/** Whether a name is usable (declared, or an R parameter). */
@@ -277,6 +281,26 @@ function createStore() {
 				throw new VarError(`unknown variable ${name}`);
 			}
 			entry.values[flatIndex(entry, indices)] = convert(entry, value);
+		},
+		/** Mark a value unknown — after an assignment whose
+		 *  right-hand side could not be resolved, later reads
+		 *  must fail instead of returning the stale old value.
+		 *  With indices, only that element; otherwise the
+		 *  whole variable. Unknown names are ignored. */
+		invalidate(name, indices) {
+			const entry = entryFor(name);
+			if (!entry) {
+				return;
+			}
+			if (indices) {
+				try {
+					entry.values[flatIndex(entry, indices)] = undefined;
+					return;
+				} catch (e) {
+					// fall through: invalidate the whole entry
+				}
+			}
+			entry.values.fill(undefined);
 		},
 		/** Plain-object snapshot: scalars as values, arrays nested. */
 		snapshot() {
@@ -335,6 +359,16 @@ const FUNCTIONS = {
 	MINVAL: (a) => Math.min(a[0], a[1]),
 	MAXVAL: (a) => Math.max(a[0], a[1]),
 	BOUND: (a) => (a[2] >= a[0] && a[2] <= a[1] ? a[2] : 0)
+};
+
+// Argument counts (manual §1.3 / §1.6): a call with missing or
+// extra arguments is an error, never a silent default — an
+// unchecked BOUND(0,10) would otherwise "evaluate" to 0 and
+// materialize into a real axis move to 0.
+const FUNCTION_ARITY = {
+	SIN: 1, COS: 1, TAN: 1, ASIN: 1, ACOS: 1, ATAN2: 2,
+	SQRT: 1, ABS: 1, POT: 1, TRUNC: 1, ROUND: 1, LN: 1, EXP: 1,
+	MINVAL: 2, MAXVAL: 2, BOUND: 3
 };
 
 function asNumber(value) {
@@ -444,7 +478,10 @@ class Evaluator {
 		let left = this.parseXor();
 		while (this.isWord('OR')) {
 			this.next();
-			left = asBool(left) || asBool(this.parseXor());
+			// Parse the right operand BEFORE combining: JS
+			// short-circuiting must not leave its tokens unread.
+			const right = this.parseXor();
+			left = asBool(left) || asBool(right);
 		}
 		return left;
 	}
@@ -462,7 +499,10 @@ class Evaluator {
 		let left = this.parseBOr();
 		while (this.isWord('AND')) {
 			this.next();
-			left = asBool(left) && asBool(this.parseBOr());
+			// Parse the right operand BEFORE combining: JS
+			// short-circuiting must not leave its tokens unread.
+			const right = this.parseBOr();
+			left = asBool(left) && asBool(right);
 		}
 		return left;
 	}
@@ -600,6 +640,11 @@ class Evaluator {
 					}
 				}
 				this.expectOp(')');
+				if (args.length !== FUNCTION_ARITY[name]) {
+					throw new VarError(
+						`${name} takes ${FUNCTION_ARITY[name]} argument(s), got ${args.length}`
+					);
+				}
 				return FUNCTIONS[name](args);
 			}
 			if (name === 'TRUE') return true;
