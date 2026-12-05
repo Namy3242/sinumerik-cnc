@@ -110,7 +110,7 @@ const {
 	indexFile,
 	removeFile,
 	resolveSubprogram,
-	subprogramReferenceAt
+	crossFileDefinitions
 } = require('./src/workspaceIndex');
 
 const SELECTOR = { language: 'sinumerik' };
@@ -608,24 +608,26 @@ function activate(context) {
 				if (definitions.length > 0) {
 					return definitions.map((def) => toLocation(document, def));
 				}
-				// Cross-file: only a name used as a subprogram call
-				// resolves through the workspace index. DEF variables
-				// and block labels stay within the file.
-				const reference = subprogramReferenceAt(
+				// Cross-file lookups go through the workspace index:
+				// the decision (subprogram call vs. GUD variable, and
+				// which candidates apply) lives in crossFileDefinitions
+				// so it can be unit-tested; only the conversion to
+				// Locations happens here.
+				const cross = crossFileDefinitions(
+					workspaceIndex,
 					document.getText(),
-					document.offsetAt(position)
+					document.offsetAt(position),
+					indexKey(document.uri)
 				);
-				if (!reference || reference.name.toUpperCase() !== upper) {
+				if (!cross) {
 					return undefined;
 				}
 				const locations = [];
-				for (const candidate of resolveSubprogram(workspaceIndex, word)) {
-					if (candidate.path === indexKey(document.uri)) {
-						continue;
-					}
+				for (const candidate of cross.candidates) {
 					const uri = vscode.Uri.parse(candidate.path);
 					try {
-						const target = await vscode.workspace.openTextDocument(uri);
+						const target =
+							await vscode.workspace.openTextDocument(uri);
 						locations.push(
 							new vscode.Location(
 								uri,
