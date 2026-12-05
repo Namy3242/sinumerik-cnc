@@ -6,6 +6,59 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.14.0]
+
+- NC language element hover: hovering a function or keyword of
+  the NC language (SIN, SPRINT, WHILE, WHENEVER, DEF, REDEF,
+  MCALL, ...) shows its meaning, its modal/non-modal
+  effectiveness and the manual section that describes it. The
+  dictionary holds 819 operations extracted from section 17.1
+  "Operations" of the official Siemens "SINUMERIK 840D sl Job
+  Planning" programming manual (09/2011, 6FC5398-2BP40-2BA0).
+  The dedicated cycle/frame/G/M dictionaries take precedence;
+  operators, ranges and single-letter axis names are excluded,
+  and unlisted words are not guessed.
+- Hover review fixes (self-review of 0.14.0): an operation used
+  inside a cycle call's arguments (SIN in CYCLE81(SIN(30), ...))
+  now shows its own entry instead of the argument description;
+  the dotted range rows of the table (H..., R...) no longer
+  become dictionary keys; the table's "m/s" effectiveness
+  marker is spelled out as "Modal or non-modal". A second
+  review pass fixed the two control-variant entries (G58,
+  G59): their 840D sl and 828D meanings are now kept as two
+  labelled forms instead of one garbled merged string, and
+  the 828D spelling _TCA resolves to the TCA entry through a
+  generated alias table.
+- Hover review fixes (third self-review pass, with independent
+  code and data audits): the assignment-form names (A2..A5,
+  B2..B5, C2..C5, I1, J1, K1) no longer match address-plus-value
+  tokens — the I1 of "G3 X20 I1.5" is a center offset, not the
+  intermediate-point coordinate; they match only in "I1=..."
+  form (bare D0 still matches: it is itself the operation).
+  Reference parsing in the extractor now recognizes combined
+  manual tokens (FB1(K2), "PGAsl, FB1(K2)", "PGsl/PGAsl"), so
+  23 entries show their manual instead of burying the token in
+  the section text, and the PL entry keeps both pages of its
+  two references (p.246, 262).
+- Hover review fixes (fourth pass, with a SINUMERIK domain
+  audit): where the operations table contradicts the manual's
+  own body chapters, the body now wins. WHEN and WHENEVER had
+  their meanings swapped in the table (WHEN executes once,
+  WHENEVER executes in every interpolation cycle — Job
+  Planning 10.1.2); SUBSTR carried INDEX's meaning (it
+  extracts a substring, 1.9.7); AXSTRING's conversion ran the
+  wrong way and ISAXIS is not specific to geometry axis 1
+  (14.1); IDS is modal like ID (10.1.1); UNTIL references the
+  REPEAT chapter (1.12.5, p. 113) and EXTERNAL the
+  with-parameter-transfer chapter (1.25.3.2, p. 195); the
+  keyword that chapter names, EXTERN, resolves as an alias.
+  The corrections live in the generator as documented
+  overrides, so regeneration keeps them. The pass also pinned
+  previously untested behaviour with regression tests (the $
+  guard, the assignment-form lookahead contract, string and
+  boundary edges) and qualified the README's modal wording:
+  effectiveness is shown where the table states it.
+
 ## [0.13.0]
 
 - NC variable hover: hovering a system variable or machine datum
