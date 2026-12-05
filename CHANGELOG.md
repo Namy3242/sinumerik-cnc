@@ -6,6 +6,56 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.15.0]
+
+- Playback groundwork: the position interpreter can now record
+  motion segments (opt-in `collectSegments`), and a new pure
+  module `src/playback.js` builds a timeline from them —
+  `sampleAt` interpolates the axis positions at any time
+  (linear moves lerped, arcs interpolated by angle around
+  their center, the helical out-of-plane axis lerped, dwell
+  held). A standalone DRO player page under `player/` plays a
+  program back with play/pause, speed control, seek and
+  current-line highlight.
+- Variable store: `src/varstore.js` implements DEF user
+  variables, R parameters and NC expression evaluation with
+  the Job Planning manual's semantics (chapter 1: §1.7
+  operator priority, §1.3 arithmetic functions in degrees,
+  §1.8 type conversions), and `src/materialize.js` runs a
+  program's variable layer and rewrites address expressions
+  (`X=R1*2`, `F=...`) to literals, so the interpreter and the
+  timeline can read them. System variables and control flow
+  (IF/WHILE/FOR) stay unresolved and are reported, never
+  guessed. `buildTimeline` exposes this as the
+  `evaluateVariables` option.
+- GUD definition files: `loadDefinitions` reads any number of
+  definition files (DEF NCK / DEF CHAN with attributes,
+  initial values and arrays; REDEF counted, not applied) into
+  the store, so programs using global user variables resolve
+  against them. Duplicate names and unreadable DEF lines are
+  reported as diagnostics, never silently dropped.
+- Playback review fixes (Copilot review of 0.15.0): the
+  interpreter treats NC word operators (DIV, MOD, …) as
+  expression continuations and EX exponents as part of a
+  literal, and marks the G90/G91 mode unknown after an
+  unexpanded call until a block restates it; the materializer
+  recognizes combined block-number tokens (N10 DEF …),
+  refuses to partially materialize lines containing indirect
+  programming (G[8]=…), normalizes EX literals, and
+  invalidates a variable whose assignment cannot be resolved
+  instead of keeping its stale value; the variable store
+  accepts CRLF input, parses both operands of OR / AND,
+  validates function argument counts, and no longer publishes
+  a DEF whose initializer fails to convert; playback keeps
+  interpreter-invalidated (null) coordinates null instead of
+  resurrecting the last known value or interpolating from 0,
+  and reports the control-flow blocks the interpreter
+  counted; the DRO player escapes definition-file diagnostics
+  before inserting them as HTML, labels its editor and seek
+  slider, and resets its highlight and timestamp state on
+  rebuild and at natural completion; the TEST_SUB sample's
+  rounded corners are G3 (90°), not G2 (270°).
+
 ## [0.14.0]
 
 - NC language element hover: hovering a function or keyword of

@@ -432,12 +432,12 @@ test('a subprogram call invalidates position and feed', () => {
 		'G90 G94',
 		'G0 X0 Y0',
 		'MY_SUB',
-		'G0 X0', // re-establishes the position, at unknown feed
+		'G0 X0', // cannot re-establish: G90/G91 is unknown after the call
 		'G1 X10'
 	].join('\n');
 	const r = interpretProgram(text);
 	assert.strictEqual(r.uninterpretedByKind.subprogram, 1);
-	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+	assert.strictEqual(r.uninterpretedByKind['unknown-mode'], 2);
 	approx(r.feedDistance, 0);
 });
 
@@ -454,7 +454,7 @@ test('MCALL re-runs after traversing blocks; a bare MCALL cancels silently', () 
 	const r = interpretProgram(text);
 	assert.strictEqual(r.uninterpretedByKind.subprogram, 3);
 	approx(r.feedDistance, 10);
-	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 2);
+	assert.strictEqual(r.uninterpretedByKind['unknown-mode'], 2);
 });
 
 test('a modal cycle (MCALL CYCLE…) re-runs after traversing blocks', () => {
@@ -687,7 +687,9 @@ test('a standalone CT block selects CT motion, not a subprogram', () => {
 });
 
 test('an unexpanded call leaves the feed mode unknown until restated', () => {
-	const text = 'G90 G94\nG0 X0 Y0\nHELPER\nG0 X0\nG1 X10 F0.1 S1000';
+	// G90 is restated (so the dimension mode is known again)
+	// but the feed group is not.
+	const text = 'G90 G94\nG0 X0 Y0\nHELPER\nG90 G0 X0\nG1 X10 F0.1 S1000';
 	const r = interpretProgram(text);
 	assert.strictEqual(r.feedSeconds, 0);
 	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
@@ -726,4 +728,45 @@ test('an MCALL mentioned in a trailing comment does not reactivate', () => {
 	const r = interpretProgram('G0 X0 Y0\nMCALL ; cancel MCALL HELPER\nG1 X10 F600');
 	assert.strictEqual(r.uninterpretedByKind.subprogram || 0, 0);
 	approx(r.feedDistance, 10);
+});
+
+test('word operators continue an expression (DIV / MOD)', () => {
+	// X=10 DIV 2 is an expression, not the literal 10.
+	const r = interpretProgram('G90 G94\nG0 X0\nG1 X=10 DIV 2 F600');
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+	approx(r.feedDistance, 0);
+	// The trailing X10 of X=R1 DIV X10 must not be scanned as
+	// a fresh literal address replacing the expression.
+	const r2 = interpretProgram('G90 G94\nG0 X0\nG1 X=R1 DIV X10 F600');
+	assert.strictEqual(r2.uninterpretedByKind.expression, 1);
+	approx(r2.endPosition.X, 0);
+	// A plain literal followed by another address is unaffected.
+	const r3 = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X10 Y20 F600');
+	assert.strictEqual(r3.uninterpretedByKind.expression, undefined);
+	approx(r3.feedDistance, Math.hypot(10, 20));
+});
+
+test('an EX exponent belongs to the literal', () => {
+	const r = interpretProgram('G90 G94\nG0 X0\nG1 X=10EX-2 F600');
+	assert.strictEqual(r.uninterpretedByKind.expression, undefined);
+	approx(r.feedDistance, 0.1);
+});
+
+test('restating G90 after a call restores absolute positioning', () => {
+	const r = interpretProgram(
+		'G90 G94\nG0 X0 Y0\nHELPER\nG90 G0 X0\nG94 G1 X10 F600'
+	);
+	assert.strictEqual(r.uninterpretedByKind['unknown-mode'], undefined);
+	approx(r.feedDistance, 10);
+	approx(r.feedSeconds, 1);
+});
+
+test('a G3 corner of the sample contour sweeps 90 degrees, G2 sweeps 270', () => {
+	const corner = (g) =>
+		interpretProgram(
+			`G90 G17 G94\nG0 X35 Y0 Z5\nG1 Z-2.5 F120\n${g} X40 Y5 I0 J5 F500`,
+			{ collectSegments: true }
+		).segments.find((s) => s.kind === 'arc');
+	approx(corner('G3').arc.sweep, Math.PI / 2);
+	approx(corner('G2').arc.sweep, (3 * Math.PI) / 2);
 });

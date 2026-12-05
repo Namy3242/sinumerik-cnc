@@ -255,6 +255,25 @@ commands — are counted by kind with their line numbers and are
 the program never sets (G90/G91, plane, feed mode) are assumed
 and declared in the report.
 
+### Playback timeline and variable store
+
+The interpreter can record the motion segments it prices
+(opt-in), and `src/playback.js` turns them into a timeline:
+`sampleAt(t)` returns the interpolated axis positions at any
+second — linear moves lerped, arcs interpolated by angle
+around their center (helical included), dwell held. The
+standalone page under `player/` is a DRO-style player built
+on it (play/pause, speed, seek, current-line highlight).
+
+With the variable layer (`src/varstore.js` and
+`src/materialize.js`), DEF user variables, R parameters and
+expressions are evaluated with the Job Planning manual's
+semantics (chapter 1), and address expressions such as
+`X=R1*2` are rewritten to literals before interpretation.
+System variables and control flow stay unresolved and are
+reported as such — never guessed.
+
+
 ### Renumber block numbers
 
 The command **SINUMERIK: Renumber Block Numbers** renumbers the
