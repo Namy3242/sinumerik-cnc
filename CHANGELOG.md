@@ -6,6 +6,29 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.13.0]
+
+- NC variable hover: hovering a system variable or machine datum
+  ($AA_..., $P_..., $TC_..., $MN_/$MC_/$MA_/$SC_/$SA_...) shows
+  its meaning, data type, physical unit and read/write access.
+  The dictionary holds 1,851 variables extracted from the
+  official Siemens "SINUMERIK 840D sl NC Variables" list manual
+  (06/2019); every name was verified against the manual text.
+  Names the manual does not list — user variables, R parameters,
+  and the cutting-edge data $TC_DP.. (covered by the tool
+  management manual, not this one) — are not guessed.
+- Dictionary corrections (from Copilot review of 0.13.0):
+  page-broken listings no longer leak the units/type table
+  into descriptions (85 entries, e.g. $AA_DTEW now reads
+  "Axial distance to the end of block in the WCS" with unit
+  "mm, inch, degree, user defined"); units that only appeared
+  inside prose are now unit fields ($MA_POSITIONING_TIME:
+  "s, user defined"); value-table continuations no longer
+  replace the real description ($AN_LANGUAGE_ON_HMI);
+  $MN_MM_NUM_TOOL_ADAPTER lost the stray comma in its key.
+  A variable used as a cycle argument (e.g. $P_TOOLR in
+  CYCLE81) now shows its own hover instead of the argument's.
+
 ## [0.12.2]
 
 - Machining time estimate correctness fixes (from Copilot
