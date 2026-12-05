@@ -79,17 +79,21 @@ Hovering an NC language element — an arithmetic or string
 function (SIN, SPRINT, STRLEN, ...), a program-control keyword
 (WHILE, REPEAT, CASE, ...), a synchronized-action keyword (WHEN,
 WHENEVER, ...), DEF/REDEF/DEFINE and the other keywords of the
-programming language — shows its meaning, whether it is modal,
-and the manual section that describes it. The dictionary holds
+programming language — shows its meaning, whether it is modal
+(where the table states an effectiveness), and the manual
+section that describes it. The dictionary holds
 819 operations extracted from section 17.1 "Operations" of the
 official Siemens "SINUMERIK 840D sl Job Planning" programming
 manual (09/2011, valid for 840D sl / 840DE sl and 828D with CNC
-software 4.4). The dedicated dictionaries win: a word the cycle,
+software 4.4). A small number of entries are corrected against
+the manual's own body chapters where the table contradicts
+them. The dedicated dictionaries win: a word the cycle,
 frame, G-code or M-function dictionaries cover never falls
 through to this one. Operators, ranges (G505 to G599, ...) and
 single letters (axis names) are not part of the table lookup,
-and words the table does not list — user subprogram names, DEF
-variables — are not guessed.
+and words the table does not list — user subprogram names,
+for instance — are not guessed (a DEF variable named like a
+listed keyword shows that keyword's entry).
 
 ### Modal state in the status bar
 

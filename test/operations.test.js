@@ -17,8 +17,9 @@ test('the dictionary covers the manual operations table', () => {
 	// An arithmetic function (Job Planning p.64).
 	assert.strictEqual(OPERATIONS.SIN.desc, 'Sine (trigon. function)');
 	assert.strictEqual(OPERATIONS.SIN.page, 64);
-	// A synchronized action keyword (p.563).
-	assert.match(OPERATIONS.WHENEVER.desc, /^The action is executed once whenever/);
+	// A synchronized action keyword (p.563). WHENEVER's desc is
+	// one of the body-corrected entries (see the OVERRIDES test
+	// below); the table's own text has it swapped with WHEN.
 	assert.strictEqual(OPERATIONS.WHENEVER.page, 563);
 	// A string function (p.84).
 	assert.strictEqual(OPERATIONS.SPRINT.desc, 'Returns an input string formatted');
@@ -40,10 +41,11 @@ test('every dictionary key is a plain hoverable word', () => {
 		assert.ok(entry.desc && entry.desc.length >= 3, key);
 		assert.ok(!/TYPE_|Physical unit:/.test(entry.desc), key);
 	}
-	// Aliases are alternate written forms, not entries.
+	// Aliases are alternate written forms, not entries: the
+	// 828D spelling _TCA and the body-named keyword EXTERN.
 	const { OPERATION_ALIASES } = require('../src/operations');
 	for (const [alias, target] of Object.entries(OPERATION_ALIASES)) {
-		assert.match(alias, /^_[A-Z][A-Z0-9_]*$/, alias);
+		assert.match(alias, /^_?[A-Z][A-Z0-9_]*$/, alias);
 		assert.ok(OPERATIONS[target], alias);
 	}
 });
@@ -107,6 +109,71 @@ test('manual tokens are not buried in the section field', () => {
 test('a row with two references keeps both pages (PL)', () => {
 	assert.strictEqual(OPERATIONS.PL.page, '246, 262');
 	assert.strictEqual(OPERATIONS.PL.manual, 'PGAsl');
+});
+
+test('entries the body chapters correct (the body wins over the table)', () => {
+	// WHEN / WHENEVER: the table swaps them; Job Planning
+	// 10.1.2 and the SINUMERIK ONE manual agree with the body.
+	assert.strictEqual(OPERATIONS.WHEN.desc,
+		'The action is executed once when the condition is fulfilled.');
+	assert.strictEqual(OPERATIONS.WHENEVER.desc,
+		'The action is executed in each interpolation cycle while ' +
+		'the condition is fulfilled.');
+	// SUBSTR extracts a substring (body 1.9.7); the table
+	// repeats INDEX's meaning.
+	assert.strictEqual(OPERATIONS.SUBSTR.desc,
+		'Extracts a substring from a string');
+	// AXSTRING converts an axis identifier INTO a string
+	// (body 14.1); ISAXIS takes any geometry axis number.
+	assert.strictEqual(OPERATIONS.AXSTRING.desc,
+		'Converts an axis identifier into a string');
+	assert.strictEqual(OPERATIONS.ISAXIS.desc,
+		'Checks whether the specified geometry axis exists');
+	// IDS acts modally in all modes (body 10.1.1).
+	assert.strictEqual(OPERATIONS.IDS.w, 'm');
+	// UNTIL belongs to the REPEAT chapter (1.12.5), EXTERNAL
+	// to the with-parameter-transfer chapter (1.25.3.2).
+	assert.strictEqual(OPERATIONS.UNTIL.section,
+		'Program loop with condition at the end of the loop (REPEAT, UNTIL)');
+	assert.strictEqual(OPERATIONS.UNTIL.page, 113);
+	assert.strictEqual(OPERATIONS.EXTERNAL.section,
+		'Subprogram call with parameter transfer (EXTERN)');
+	assert.strictEqual(OPERATIONS.EXTERNAL.page, 195);
+	// The keyword the body chapter names resolves as an alias.
+	assert.strictEqual(lookupOperation('EXTERN').name, 'EXTERNAL');
+});
+
+test('the $ guard rejects operation names inside system variables', () => {
+	assert.strictEqual(operationAtOffset('N10 $SIN', 6), null);
+	assert.strictEqual(operationAtOffset('N10 $$SIN', 7), null);
+	assert.strictEqual(operationAtOffset('R1=$AA_IW[X]', 6), null);
+});
+
+test('the assignment-form lookahead contract', () => {
+	// A tab before "=" still counts as the assignment form.
+	assert.strictEqual(operationAtOffset('N10 I1\t=15', 5).entry.name, 'I1');
+	// A comment or a line break between the word and "=" does not.
+	assert.strictEqual(operationAtOffset('N10 I1 ;c =15', 5), null);
+	assert.strictEqual(operationAtOffset('N10 I1\n=15', 5), null);
+});
+
+test('lookup is safe for prototype keys and odd inputs', () => {
+	assert.strictEqual(lookupOperation('__proto__'), null);
+	assert.strictEqual(lookupOperation('constructor'), null);
+	assert.strictEqual(lookupOperation(''), null);
+	assert.strictEqual(lookupOperation(null), null);
+});
+
+test('string edges: doubled quotes, unterminated, word after string', () => {
+	assert.strictEqual(operationAtOffset('MSG("A ""SIN"" B")', 10), null);
+	assert.strictEqual(operationAtOffset('MSG("SIN', 6), null);
+	const hit = operationAtOffset('MSG("X") SIN(1)', 10);
+	assert.strictEqual(hit.entry.name, 'SIN');
+});
+
+test('the word-end boundary is exclusive', () => {
+	assert.strictEqual(operationAtOffset('SIN', 3), null);
+	assert.strictEqual(operationAtOffset('SIN', 0).entry.name, 'SIN');
 });
 
 test('an operation inside cycle arguments is found at its own offset', () => {

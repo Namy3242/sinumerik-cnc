@@ -17,6 +17,10 @@
 // letters are not part of this dictionary (see the generator
 // in the manual workspace). Meanings are the manual's own
 // short descriptions; nothing is paraphrased or guessed.
+// A small number of entries are corrected against the
+// manual's own body chapters where the table contradicts
+// them (see OVERRIDES in the generator); there, the body
+// text wins.
 // OPERATION_ALIASES maps an alternate written form the table
 // names in a parenthetical (828D: _TCA) to its entry.
 
@@ -64,7 +68,7 @@ const OPERATIONS = {
 	"AXCTSWED": {"desc":"Rotating axis container (command variant for commissioning!)","section":"Axis container (AXCTSWE, AXCTSWED, AXCTSWEC)","page":687,"manual":"PGAsl"},
 	"AXIS": {"desc":"Axis identifier, axis address","section":"Definition of user variables (DEF)","page":25,"manual":"PGAsl"},
 	"AXNAME": {"desc":"Converts input string into axis identifier","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
-	"AXSTRING": {"desc":"Converts string spindle number","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
+	"AXSTRING": {"desc":"Converts an axis identifier into a string","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
 	"AXTOCHAN": {"desc":"Request axis for a specific channel. Possible from NC program and synchronized action.","section":"Transfer axis to another channel (AXTOCHAN)","page":137,"manual":"PGAsl"},
 	"AXTOSPI": {"desc":"Converts axis identifier into a spindle index","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
 	"B2": {"desc":"Tool orientation: RPY or Euler angle","w":"s","section":"Programming of the tool orientation (A..., B..., C..., LEAD, TILT)","page":335,"manual":"PGAsl"},
@@ -296,7 +300,7 @@ const OPERATIONS = {
 	"EXP": {"desc":"Exponential function ex","section":"Arithmetic functions","page":64,"manual":"PGAsl"},
 	"EXTCALL": {"desc":"Execute external subprogram","section":"Execute external subroutine (EXTCALL)","page":208,"manual":"PGAsl"},
 	"EXTCLOSE": {"desc":"Closing external device / file that was opened for writing","section":"Output to an external device/file (EXTOPEN, WRITE, EXTCLOSE)","page":710,"manual":"PGAsl"},
-	"EXTERNAL": {"desc":"Declaration of a subprogram with parameter transfer","section":"Subprogram call without parameter transfer","page":193,"manual":"PGAsl"},
+	"EXTERNAL": {"desc":"Declaration of a subprogram with parameter transfer","section":"Subprogram call with parameter transfer (EXTERN)","page":195,"manual":"PGAsl"},
 	"EXTOPEN": {"desc":"Opening external device / file for the channel for writing","section":"Output to an external device/file (EXTOPEN, WRITE, EXTCLOSE)","page":710,"manual":"PGAsl"},
 	"FA": {"desc":"Axial feedrate","w":"m","manual":"PGsl"},
 	"FAD": {"desc":"Infeed rate for soft approach and retraction","manual":"PGsl"},
@@ -456,7 +460,7 @@ const OPERATIONS = {
 	"ICYCOF": {"desc":"All blocks of a technology cycle are processed in one interpolation cycle following ICYCOF","section":"Control processing of technology cycles (ICYCOF, ICYCON)","page":641,"manual":"PGAsl"},
 	"ICYCON": {"desc":"Each block of a technology cycle is processed in a separate interpolation cycle following ICYCON","section":"Control processing of technology cycles (ICYCOF, ICYCON)","page":641,"manual":"PGAsl"},
 	"ID": {"desc":"Identifier for modal synchronized actions","w":"m","section":"Area of validity and machining sequence (ID, IDS)","page":561,"manual":"PGAsl"},
-	"IDS": {"desc":"Identifier for modal static synchronized actions","section":"Area of validity and machining sequence (ID, IDS)","page":561,"manual":"PGAsl"},
+	"IDS": {"desc":"Identifier for modal static synchronized actions","section":"Area of validity and machining sequence (ID, IDS)","page":561,"manual":"PGAsl","w":"m"},
 	"IF": {"desc":"Introduction of a conditional jump in the part program/technology cycle","section":"Program loop with alternative (IF, ELSE, ENDIF)","page":107,"manual":"PGAsl"},
 	"INDEX": {"desc":"Define index of character in input string","section":"Search for character/string in the string (INDEX, RINDEX, MINDEX, MATCH)","page":81,"manual":"PGAsl"},
 	"INICF": {"desc":"Initialization of variables at NewConfig","section":"Definition of user variables (DEF)","page":25,"manual":"PGAsl"},
@@ -474,7 +478,7 @@ const OPERATIONS = {
 	"IPOENDA": {"desc":"End of motion when “IPO stop” reached","w":"m","section":"Programmed end-of-motion criterion (FINEA, COARSEA, IPOENDA, IPOBRKA, ADISPOSA)","page":285,"manual":"PGAsl"},
 	"IPTRLOCK": {"desc":"Freeze start of the untraceable program section at next machine function block","w":"m","section":"Preventing program position for SERUPRO (IPTRLOCK, IPTRUNLOCK)","page":483,"manual":"PGAsl"},
 	"IPTRUNLOCK": {"desc":"Set end of untraceable program section at current block at time of interruption","w":"m","section":"Preventing program position for SERUPRO (IPTRLOCK, IPTRUNLOCK)","page":483,"manual":"PGAsl"},
-	"ISAXIS": {"desc":"Check if geometry axis 1 specified as parameter","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
+	"ISAXIS": {"desc":"Checks whether the specified geometry axis exists","section":"Axis functions (AXNAME, AX, SPI, AXTOSPI, ISAXIS, AXSTRING, MODAXVAL)","page":679,"manual":"PGAsl"},
 	"ISD": {"desc":"Insertion depth","w":"m","section":"Activating 3D tool offsets (CUT3DC, CUT3DF, CUT3DFS, CUT3DFF, ISD)","page":421,"manual":"PGAsl"},
 	"ISFILE": {"desc":"Check whether the file exists in the NCK application memory","section":"Check for presence of file (ISFILE)","page":152,"manual":"PGAsl"},
 	"ISNUMBER": {"desc":"Check whether the input string can be converted to a number","section":"Type conversion from STRING (NUMBER, ISNUMBER, AXNAME)","page":77,"manual":"PGAsl"},
@@ -744,7 +748,7 @@ const OPERATIONS = {
 	"STRINGIS": {"desc":"Checks the present scope of NC language and the NC cycle names, user variables, macros, and label names belonging specifically to this command to establish whether these exist, are valid, defined or active","section":"Check scope of NC language present (STRINGIS)","page":695,"manual":"PGAsl"},
 	"STRINGVAR": {"desc":"Selection of a single character from the progr. string","section":"Selection of a single character (STRINGVAR, STRINGFELD)","page":83,"manual":"PGAsl"},
 	"STRLEN": {"desc":"Define string length","section":"Determine length of string (STRLEN)","page":80,"manual":"PGAsl"},
-	"SUBSTR": {"desc":"Define index of character in input string","section":"Selection of a substring (SUBSTR)","page":82,"manual":"PGAsl"},
+	"SUBSTR": {"desc":"Extracts a substring from a string","section":"Selection of a substring (SUBSTR)","page":82,"manual":"PGAsl"},
 	"SUPA": {"desc":"Suppression of current work offset, including programmed offsets, system frames, handwheel offsets (DRF), external work offset, and overlaid movement","w":"s","manual":"PGsl"},
 	"SVC": {"desc":"Tool cutting rate","w":"m","manual":"PGsl"},
 	"SYNFCT": {"desc":"Evaluation of a polynomial as a function of a condition in the motion- synchronous action","section":"Synchronized function (SYNFCT)","page":594,"manual":"PGAsl"},
@@ -809,7 +813,7 @@ const OPERATIONS = {
 	"TURN": {"desc":"Number of turns for helix","w":"s","manual":"PGsl"},
 	"ULI": {"desc":"Upper limit value of variables","section":"Attribute: Limit values (LLI, ULI)","page":37,"manual":"PGAsl"},
 	"UNLOCK": {"desc":"Enable synchronized action with ID (continue technology cycle)","section":"Lock, unlock, reset (LOCK, UNLOCK, RESET)","page":644,"manual":"PGAsl"},
-	"UNTIL": {"desc":"Condition for end of REPEAT loop","section":"Program loop with condition at start of loop (WHILE, ENDWHILE)","page":112,"manual":"PGAsl"},
+	"UNTIL": {"desc":"Condition for end of REPEAT loop","section":"Program loop with condition at the end of the loop (REPEAT, UNTIL)","page":113,"manual":"PGAsl"},
 	"UPATH": {"desc":"Path reference for FGROUP axes is curve parameter","w":"m","section":"Settable path reference (SPATH, UPATH)","page":268,"manual":"PGAsl"},
 	"VAR": {"desc":"Keyword: Type of parameter transfer","section":"Subprogram call with parameter transfer (EXTERN)","page":195,"manual":"PGAsl"},
 	"VELOLIM": {"desc":"Reduction of the maximum axial velocity","w":"m","section":"Percentage velocity correction (VELOLIM)","page":496,"manual":"PGAsl"},
@@ -834,8 +838,8 @@ const OPERATIONS = {
 	"WALCS9": {"desc":"Workpiece coordinate system working area limitation group 9 active","w":"m","manual":"PGsl"},
 	"WALIMOF": {"desc":"BCS working area limitation OFF","w":"m","manual":"PGsl"},
 	"WALIMON": {"desc":"BCS working area limitation ON","w":"m","manual":"PGsl"},
-	"WHEN": {"desc":"The action is executed cyclically when the condition is fulfilled.","section":"Cyclically checking the condition (WHEN, WHENEVER, FROM, EVERY)","page":563,"manual":"PGAsl"},
-	"WHENEVER": {"desc":"The action is executed once whenever the condition is fulfilled.","section":"Cyclically checking the condition (WHEN, WHENEVER, FROM, EVERY)","page":563,"manual":"PGAsl"},
+	"WHEN": {"desc":"The action is executed once when the condition is fulfilled.","section":"Cyclically checking the condition (WHEN, WHENEVER, FROM, EVERY)","page":563,"manual":"PGAsl"},
+	"WHENEVER": {"desc":"The action is executed in each interpolation cycle while the condition is fulfilled.","section":"Cyclically checking the condition (WHEN, WHENEVER, FROM, EVERY)","page":563,"manual":"PGAsl"},
 	"WHILE": {"desc":"Start of WHILE program loop","section":"Program loop with condition at start of loop (WHILE, ENDWHILE)","page":112,"manual":"PGAsl"},
 	"WRITE": {"desc":"Write text to file system Appends a block to the end of the specified file.","section":"Write file (WRITE)","page":140,"manual":"PGAsl"},
 	"WRTPR": {"desc":"Delays the machining job without interrupting continuous-path mode","manual":"PGAsl"},
@@ -843,6 +847,7 @@ const OPERATIONS = {
 };
 
 const OPERATION_ALIASES = {
+	"EXTERN": "EXTERNAL",
 	"_TCA": "TCA",
 };
 

@@ -40,6 +40,24 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   23 entries show their manual instead of burying the token in
   the section text, and the PL entry keeps both pages of its
   two references (p.246, 262).
+- Hover review fixes (fourth pass, with a SINUMERIK domain
+  audit): where the operations table contradicts the manual's
+  own body chapters, the body now wins. WHEN and WHENEVER had
+  their meanings swapped in the table (WHEN executes once,
+  WHENEVER executes in every interpolation cycle — Job
+  Planning 10.1.2); SUBSTR carried INDEX's meaning (it
+  extracts a substring, 1.9.7); AXSTRING's conversion ran the
+  wrong way and ISAXIS is not specific to geometry axis 1
+  (14.1); IDS is modal like ID (10.1.1); UNTIL references the
+  REPEAT chapter (1.12.5, p. 113) and EXTERNAL the
+  with-parameter-transfer chapter (1.25.3.2, p. 195); the
+  keyword that chapter names, EXTERN, resolves as an alias.
+  The corrections live in the generator as documented
+  overrides, so regeneration keeps them. The pass also pinned
+  previously untested behaviour with regression tests (the $
+  guard, the assignment-form lookahead contract, string and
+  boundary edges) and qualified the README's modal wording:
+  effectiveness is shown where the table states it.
 
 ## [0.12.1]
 
