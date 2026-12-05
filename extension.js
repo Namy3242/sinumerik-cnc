@@ -62,6 +62,11 @@
 //   cycles (CYCLE…) live on the control and are never flagged.
 //   Only checked for files inside a workspace folder, where the
 //   index covers the neighbouring files (see src/undefinedCalls.js).
+// - NC variable hover: explains the system variables and machine
+//   data listed in src/variables-data.js (extracted from the
+//   SINUMERIK 840D sl "NC Variables" list manual, 06/2019) —
+//   meaning, data type, unit and read/write access
+//   (see src/variables.js).
 
 const vscode = require('vscode');
 const { CYCLES } = require('./src/cycles');
@@ -84,6 +89,7 @@ const {
 const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
+const { variableAtOffset } = require('./src/variables');
 const { signatureHelpAt, signatureInfo } = require('./src/signature');
 const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
@@ -114,6 +120,33 @@ function mcodeMarkdown(entry) {
 	} else {
 		md.appendMarkdown('Predefined M function (manual §2.13.1)');
 	}
+	return md;
+}
+
+function variableMarkdown(entry) {
+	const md = new vscode.MarkdownString();
+	const headline = entry.short || entry.desc || '';
+	md.appendMarkdown(`**${entry.name}**${headline ? ` — ${headline}` : ''}\n\n`);
+	if (entry.desc && entry.desc !== entry.short) {
+		md.appendMarkdown(`${entry.desc}\n\n`);
+	}
+	const facts = [];
+	if (entry.type) {
+		facts.push(`Type ${entry.type}`);
+	}
+	if (entry.unit) {
+		facts.push(`Unit ${entry.unit}`);
+	}
+	if (entry.access) {
+		facts.push(entry.access);
+	}
+	if (entry.md) {
+		facts.push(entry.md);
+	}
+	if (facts.length > 0) {
+		md.appendMarkdown(`${facts.join(' · ')}\n\n`);
+	}
+	md.appendMarkdown('NC variable (840D sl NC Variables list manual, 06/2019)');
 	return md;
 }
 
@@ -230,6 +263,19 @@ function activate(context) {
 						);
 					}
 					if (call.closeParen > 0 && offset > call.openParen && offset < call.closeParen) {
+						// An NC variable used as an argument (e.g.
+						// $P_TOOLR as the RTP of CYCLE81) gets its
+						// own dictionary hover, not the argument's.
+						const vHit = variableAtOffset(document.getText(), offset);
+						if (vHit) {
+							return new vscode.Hover(
+								variableMarkdown(vHit.entry),
+								new vscode.Range(
+									document.positionAt(vHit.start),
+									document.positionAt(vHit.end)
+								)
+							);
+						}
 						const arg = call.args.find((a) => offset >= a.start && offset <= a.end);
 						if (!arg) {
 							return undefined;
@@ -292,6 +338,18 @@ function activate(context) {
 						new vscode.Range(
 							document.positionAt(mHit.start),
 							document.positionAt(mHit.end)
+						)
+					);
+				}
+				// An NC variable ($AA_..., $P_..., $TC_..., machine
+				// data, ...) from the list manual dictionary.
+				const vHit = variableAtOffset(document.getText(), offset);
+				if (vHit) {
+					return new vscode.Hover(
+						variableMarkdown(vHit.entry),
+						new vscode.Range(
+							document.positionAt(vHit.start),
+							document.positionAt(vHit.end)
 						)
 					);
 				}
