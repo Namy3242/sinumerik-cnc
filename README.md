@@ -278,6 +278,31 @@ parameter), `IFN` (IF … ENDIF without ELSE), `WHILE`
 `WHENEVER` (a synchronized action, `WHENEVER … DO …`). Tab stops
 move through the values that need editing.
 
+## Data sources, trademarks and license
+
+The dictionaries in this extension (cycles, G codes, M functions,
+NC variables, NC language elements) are extracted from Siemens
+programming manuals:
+
+- "SINUMERIK ONE NC Programming", 06/2019, A5E47437142B AA
+  (cycles, G codes, M functions)
+- "SINUMERIK 840D sl NC Variables" list manual, 06/2019,
+  A5E40870419B AC (NC variables)
+- "SINUMERIK 840D sl Job Planning", 09/2011, 6FC5398-2BP40-2BA0
+  (NC language elements)
+
+SIEMENS and SINUMERIK are registered trademarks of Siemens AG.
+The manual content is © Siemens AG; the dictionaries reproduce
+names and short factual descriptions for reference only.
+
+This extension is an independent, unofficial project by an
+individual developer. It is not affiliated with, endorsed by, or
+sponsored by Siemens AG.
+
+The MIT License (see LICENSE) covers the source code of this
+extension written by its author; it does not extend to the
+Siemens manual content described above.
+
 ## Release Notes
 
 Syntax highlighting and snipets are covered for basic CNC command.
