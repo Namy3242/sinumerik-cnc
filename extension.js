@@ -67,6 +67,13 @@
 //   SINUMERIK 840D sl "NC Variables" list manual, 06/2019) —
 //   meaning, data type, unit and read/write access
 //   (see src/variables.js).
+// - NC language element hover: explains the functions and
+//   keywords of the NC language listed in
+//   src/operations-data.js (extracted from the SINUMERIK
+//   840D sl "Job Planning" manual, section 17.1 "Operations",
+//   09/2011) — meaning, modal effectiveness where the table
+//   states it, and the manual reference
+//   (see src/operations.js).
 
 const vscode = require('vscode');
 const { CYCLES } = require('./src/cycles');
@@ -90,6 +97,7 @@ const { checkStructure } = require('./src/structure');
 const { collectDefinitions, collectOccurrences } = require('./src/symbols');
 const { checkMcall } = require('./src/mcall');
 const { variableAtOffset } = require('./src/variables');
+const { operationAtOffset } = require('./src/operations');
 const { signatureHelpAt, signatureInfo } = require('./src/signature');
 const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
@@ -147,6 +155,37 @@ function variableMarkdown(entry) {
 		md.appendMarkdown(`${facts.join(' · ')}\n\n`);
 	}
 	md.appendMarkdown('NC variable (840D sl NC Variables list manual, 06/2019)');
+	return md;
+}
+
+function operationMarkdown(entry) {
+	const md = new vscode.MarkdownString();
+	md.appendMarkdown(`**${entry.name}** — ${entry.desc}\n\n`);
+	const facts = [];
+	if (entry.w === 'm') {
+		facts.push('Modal');
+	} else if (entry.w === 's') {
+		facts.push('Non-modal');
+	} else if (entry.w === 'm/s') {
+		facts.push('Modal or non-modal (m/s)');
+	} else if (entry.w) {
+		facts.push(`Effectiveness ${entry.w}`);
+	}
+	if (entry.note) {
+		facts.push(entry.note);
+	}
+	if (facts.length > 0) {
+		md.appendMarkdown(`${facts.join(' · ')}\n\n`);
+	}
+	if (entry.manual || entry.section) {
+		const ref = [entry.manual, entry.section].filter(Boolean).join(' — ');
+		md.appendMarkdown(
+			`See: ${ref}${entry.page ? `, p.${entry.page}` : ''}\n\n`
+		);
+	}
+	md.appendMarkdown(
+		'NC language element (Job Planning manual §17.1 "Operations", 09/2011)'
+	);
 	return md;
 }
 
@@ -276,6 +315,20 @@ function activate(context) {
 								)
 							);
 						}
+						// A language element used inside an argument
+						// (SIN in CYCLE81(SIN(30), ...)) has its own
+						// dictionary entry and wins over the argument
+						// description below.
+						const oHit = operationAtOffset(document.getText(), offset);
+						if (oHit) {
+							return new vscode.Hover(
+								operationMarkdown(oHit.entry),
+								new vscode.Range(
+									document.positionAt(oHit.start),
+									document.positionAt(oHit.end)
+								)
+							);
+						}
 						const arg = call.args.find((a) => offset >= a.start && offset <= a.end);
 						if (!arg) {
 							return undefined;
@@ -350,6 +403,20 @@ function activate(context) {
 						new vscode.Range(
 							document.positionAt(vHit.start),
 							document.positionAt(vHit.end)
+						)
+					);
+				}
+				// An NC language element (function, keyword, ...)
+				// from the Job Planning operations table. Asked
+				// last, so the dedicated dictionaries above win
+				// for words they cover.
+				const oHit = operationAtOffset(document.getText(), offset);
+				if (oHit) {
+					return new vscode.Hover(
+						operationMarkdown(oHit.entry),
+						new vscode.Range(
+							document.positionAt(oHit.start),
+							document.positionAt(oHit.end)
 						)
 					);
 				}
