@@ -29,6 +29,17 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   labelled forms instead of one garbled merged string, and
   the 828D spelling _TCA resolves to the TCA entry through a
   generated alias table.
+- Hover review fixes (third self-review pass, with independent
+  code and data audits): the assignment-form names (A2..A5,
+  B2..B5, C2..C5, I1, J1, K1) no longer match address-plus-value
+  tokens — the I1 of "G3 X20 I1.5" is a center offset, not the
+  intermediate-point coordinate; they match only in "I1=..."
+  form (bare D0 still matches: it is itself the operation).
+  Reference parsing in the extractor now recognizes combined
+  manual tokens (FB1(K2), "PGAsl, FB1(K2)", "PGsl/PGAsl"), so
+  23 entries show their manual instead of burying the token in
+  the section text, and the PL entry keeps both pages of its
+  two references (p.246, 262).
 
 ## [0.12.1]
 

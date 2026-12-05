@@ -72,6 +72,43 @@ test('the 828D spelling _TCA resolves to the TCA entry', () => {
 	assert.strictEqual(hit.entry.name, 'TCA');
 });
 
+test('assignment-form names do not match address-plus-value tokens', () => {
+	// I1 here is the arc center offset (address I, value 1.5),
+	// A2 a rotary-axis position: neither is the language element.
+	assert.strictEqual(operationAtOffset('N10 G3 X20 I1.5', 12), null);
+	assert.strictEqual(operationAtOffset('N10 G3 X20 J1', 12), null);
+	assert.strictEqual(operationAtOffset('N10 G1 X10 A2', 12), null);
+	// The assignment forms are the language elements.
+	assert.strictEqual(
+		operationAtOffset('N10 CIP X30 I1=15', 13).entry.name, 'I1');
+	assert.strictEqual(
+		operationAtOffset('N10 ORIEULER A2 = 10', 13).entry.name, 'A2');
+	// A bare D0 is itself the operation and still matches.
+	assert.strictEqual(operationAtOffset('N10 D0', 5).entry.name, 'D0');
+});
+
+test('manual tokens are not buried in the section field', () => {
+	for (const [name, entry] of Object.entries(OPERATIONS)) {
+		if (entry.section) {
+			assert.ok(entry.manual, `${name}: section without manual`);
+			assert.ok(
+				!/^(PGAsl|PGsl|FB[A-Za-z0-9])/.test(entry.section),
+				`${name}: section starts with a manual token`);
+		}
+	}
+	assert.strictEqual(OPERATIONS.CRPL.manual, 'FB1(K2)');
+	assert.strictEqual(OPERATIONS.ADDFRAME.manual, 'PGAsl / FB1(K2)');
+	assert.strictEqual(
+		OPERATIONS.ADDFRAME.section,
+		'Frame calculation from three measuring points in space (MEAFRAME)');
+	assert.strictEqual(OPERATIONS.POLF.manual, 'PGsl / PGAsl');
+});
+
+test('a row with two references keeps both pages (PL)', () => {
+	assert.strictEqual(OPERATIONS.PL.page, '246, 262');
+	assert.strictEqual(OPERATIONS.PL.manual, 'PGAsl');
+});
+
 test('an operation inside cycle arguments is found at its own offset', () => {
 	// The hover provider asks operationAtOffset before the
 	// cycle-argument description, so SIN here must resolve.

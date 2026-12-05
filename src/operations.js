@@ -62,6 +62,18 @@ function blankStrings(text) {
 }
 
 /**
+ * Names that are NC language elements only in assignment form:
+ * the orientation components A2..A5 / B2..B5 / C2..C5 and the
+ * intermediate-point coordinates I1 / J1 / K1 are programmed as
+ * "A2=..." / "I1=...". The same token without "=" is an address
+ * with a value (the A axis at 2 degrees, the I center offset
+ * 1.5), and the dictionary description would misdescribe it.
+ * D0 is deliberately not in this set: a bare D0 is itself the
+ * operation the table describes.
+ */
+const ASSIGNMENT_FORM_RE = /^(?:[ABC][2-5]|[IJK]1)$/;
+
+/**
  * The dictionary entry for the operation at `offset`, or null when
  * the offset is not on a listed operation. Returns
  * { entry, start, end } with the word's range. Words inside
@@ -84,6 +96,20 @@ function operationAtOffset(text, offset) {
 			}
 			const entry = lookupOperation(m[0]);
 			if (entry) {
+				if (ASSIGNMENT_FORM_RE.test(entry.name)) {
+					// Only an assignment ("I1=15") is the
+					// language element; a bare token is an
+					// address with a value. The lookahead
+					// reads the original text, so a comment
+					// between the word and "=" also rejects.
+					let j = end;
+					while (text[j] === ' ' || text[j] === '\t') {
+						j++;
+					}
+					if (text[j] !== '=') {
+						return null;
+					}
+				}
 				return { entry, start, end };
 			}
 		}
