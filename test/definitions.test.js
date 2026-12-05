@@ -11,8 +11,8 @@ const assert = require('node:assert/strict');
 const { loadDefinitions, materializeProgram } = require('../src/materialize');
 const { buildTimeline } = require('../src/playback');
 
-const SGUD = [
-	'%_N_SGUD_DEF',
+const MGUD = [
+	'%_N_MGUD_DEF',
 	'; Siemens GUD',
 	'DEF NCK REAL PHU 13 LLI 10 APWP 3 APRP 3 ZEIT_1=12, ZEIT_2=45',
 	'DEF NCK APWP 3 APRP 3 APWB 0 APRB 2 STRING[5] GUD_NAME = "COUNT"',
@@ -30,7 +30,7 @@ const UGUD = [
 
 test('loadDefinitions reads scopes, attributes and initial values', () => {
 	const { store, defined, redefinitions, diagnostics } =
-		loadDefinitions([{ name: '_N_SGUD_DEF', text: SGUD }, { name: '_N_UGUD_DEF', text: UGUD }]);
+		loadDefinitions([{ name: '_N_MGUD_DEF', text: MGUD }, { name: '_N_UGUD_DEF', text: UGUD }]);
 	assert.equal(diagnostics.length, 0);
 	assert.equal(defined, 7);
 	assert.equal(redefinitions, 1);
@@ -43,7 +43,7 @@ test('loadDefinitions reads scopes, attributes and initial values', () => {
 });
 
 test('a program resolves GUD variables through the loaded store', () => {
-	const { store } = loadDefinitions([SGUD, UGUD]);
+	const { store } = loadDefinitions([MGUD, UGUD]);
 	const m = materializeProgram('G90 G94\nG0 X0\nG1 X=WEG F=ZEIT_1*10', { store });
 	assert.equal(m.unresolved.length, 0);
 	assert.equal(m.text.split('\n')[2], 'G1 X=25.5 F=120');

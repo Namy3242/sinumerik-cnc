@@ -1,8 +1,10 @@
 %_N_SGUD_DEF
 ;$PATH=/_N_DEF_DIR
-; Sample Siemens GUD definition file for the playback tests.
-; Load together with _N_UGUD_DEF.DEF in the DRO player.
-DEF NCK REAL ZEIT_1=12, ZEIT_2=45
-DEF NCK INT GUD_COUNT=4
-DEF NCK REAL GUD_FEED=800
+; SGUD is Siemens' own definition block. On a real control it
+; is not edited by the machine manufacturer or the user - but
+; loading it (read-only) lets the player resolve programs that
+; reference Siemens GUD variables, so the loader accepts it
+; like any other definition file. The variables below are
+; stand-ins for a test, not Siemens' actual definitions.
+DEF NCK REAL S_TEST_WEG=7.5
 M17

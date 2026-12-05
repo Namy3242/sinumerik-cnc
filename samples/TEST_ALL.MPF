@@ -2,7 +2,7 @@
 ; TEST_ALL.MPF - feature test for the sinumerik-cnc
 ; playback timeline and variable store.
 ;
-; In the DRO player: load _N_SGUD_DEF.DEF and
+; In the DRO player: load _N_MGUD_DEF.DEF and
 ; _N_UGUD_DEF.DEF as GUD definition files first,
 ; keep "evaluate variables" on, then play this file.
 ; Everything resolves except the two demo lines
