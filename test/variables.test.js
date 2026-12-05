@@ -77,3 +77,51 @@ test('variables in comments and strings never match', () => {
 	const msg = 'N10 MSG("$AA_IW")';
 	assert.strictEqual(variableAtOffset(msg, msg.indexOf('$AA_IW') + 2), null);
 });
+
+test('no dictionary key carries punctuation from the manual layout', () => {
+	for (const key of Object.keys(VARIABLES)) {
+		assert.match(key, /^\$[A-Z0-9_x]+$/, key);
+	}
+	// The headword wraps as "$MN_MM_NUM_TOOL_ADAPT-" / "ER, ...":
+	// the comma of the variant list is not part of the name.
+	assert.ok(VARIABLES.$MN_MM_NUM_TOOL_ADAPTER);
+	assert.strictEqual(
+		lookupVariable('$MN_MM_NUM_TOOL_ADAPTER').short,
+		'Max. No. avail. tool adapt. data sets'
+	);
+});
+
+test('descriptions and units come from the complete manual entries', () => {
+	for (const [key, e] of Object.entries(VARIABLES)) {
+		assert.ok(!/TYPE_/.test(e.short || ''), key);
+		assert.ok(!/TYPE_/.test(e.desc || ''), key);
+	}
+	// Page-broken entry: description on one page, units row on
+	// the next — both halves are recovered.
+	assert.strictEqual(
+		VARIABLES.$AA_DTEW.short,
+		'Axial distance to the end of block in the WCS'
+	);
+	assert.strictEqual(
+		VARIABLES.$AA_DTEW.unit,
+		'mm, inch, degree, user defined'
+	);
+	// A machine-data variable whose listing carries a units row
+	// but no prose: the unit is a field, not the description.
+	assert.strictEqual(VARIABLES.$MA_POSITIONING_TIME.unit, 's, user defined');
+	assert.strictEqual(VARIABLES.$MA_POSITIONING_TIME.short, undefined);
+	// A value-table variable: the first listing's description
+	// wins over the enumeration continuations.
+	assert.strictEqual(
+		VARIABLES.$AN_LANGUAGE_ON_HMI.short,
+		'Current language set on HMI'
+	);
+});
+
+test('a variable used as a cycle argument is found at its offset', () => {
+	const text = 'CYCLE81($P_TOOLR, 0, 2, -10)';
+	const hit = variableAtOffset(text, text.indexOf('$P_TOOLR') + 2);
+	assert.ok(hit);
+	assert.strictEqual(hit.entry.name, '$P_TOOLR');
+	assert.strictEqual(hit.entry.short, 'Active tool radius');
+});

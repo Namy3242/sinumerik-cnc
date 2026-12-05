@@ -263,6 +263,19 @@ function activate(context) {
 						);
 					}
 					if (call.closeParen > 0 && offset > call.openParen && offset < call.closeParen) {
+						// An NC variable used as an argument (e.g.
+						// $P_TOOLR as the RTP of CYCLE81) gets its
+						// own dictionary hover, not the argument's.
+						const vHit = variableAtOffset(document.getText(), offset);
+						if (vHit) {
+							return new vscode.Hover(
+								variableMarkdown(vHit.entry),
+								new vscode.Range(
+									document.positionAt(vHit.start),
+									document.positionAt(vHit.end)
+								)
+							);
+						}
 						const arg = call.args.find((a) => offset >= a.start && offset <= a.end);
 						if (!arg) {
 							return undefined;
