@@ -320,6 +320,14 @@ Siemens manual content described above.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.13.0
+
+NC variable hover: hovering a system variable or machine datum
+($AA_..., $P_..., $TC_..., $MN_/$MC_/$MA_...) shows its meaning,
+data type, physical unit and read/write access, from a
+1,851-variable dictionary extracted from the official
+"SINUMERIK 840D sl NC Variables" list manual (06/2019).
+
 ### 0.12.2
 
 Machining time estimate correctness fixes (Copilot review of
