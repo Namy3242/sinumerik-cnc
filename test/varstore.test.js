@@ -74,6 +74,18 @@ test('DEF types: INT assignment rounds (§1.8), BOOL from <> 0', () => {
 	assert.equal(s.get('F'), false);
 });
 
+test('BOOL results convert to numbers on assignment (§1.8)', () => {
+	const s = createStore();
+	s.define('FLAG', 'BOOL');
+	s.set('FLAG', 5 > 3);
+	assert.equal(s.get('FLAG'), true);
+	s.set('R7', evaluate(s, 'FLAG'));
+	assert.equal(s.get('R7'), 1);
+	s.define('N2', 'INT');
+	s.set('N2', 1 < 0);
+	assert.equal(s.get('N2'), 0);
+});
+
 test('arrays: define, index, out-of-range is an error', () => {
 	const s = createStore();
 	s.define('A', 'REAL', [3], [10, 20, 30]);

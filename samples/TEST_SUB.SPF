@@ -1,0 +1,27 @@
+; ================================================
+; TEST_SUB.SPF - subprogram-style contour test.
+; Self-contained (its own DEF block), so it can be
+; played on its own in the DRO player: a 40 x 20
+; rectangle with corner radius 5, all dimensions
+; computed from DEF variables and expressions.
+; ================================================
+DEF REAL BREITE=40
+DEF REAL HOEHE=20
+DEF REAL ECKR=5
+DEF REAL TIEF=2.5
+R1=BREITE-2*ECKR
+R2=HOEHE-2*ECKR
+N10 G90 G17 G94
+N20 G0 X=ECKR Y0 Z5
+N30 G1 Z=-TIEF F120
+N40 G1 X=BREITE-ECKR F500
+N50 G2 X=BREITE Y=ECKR I0 J=ECKR
+N60 G1 Y=HOEHE-ECKR
+N70 G2 X=BREITE-ECKR Y=HOEHE I=-ECKR J0
+N80 G1 X=ECKR
+N90 G2 X0 Y=HOEHE-ECKR I0 J=-ECKR
+N100 G1 Y=ECKR
+N110 G2 X=ECKR Y0 I=ECKR J0
+N120 G0 Z5
+R99=TIEF*2
+M17

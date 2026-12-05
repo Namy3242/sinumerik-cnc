@@ -1,0 +1,8 @@
+%_N_SGUD_DEF
+;$PATH=/_N_DEF_DIR
+; Sample Siemens GUD definition file for the playback tests.
+; Load together with _N_UGUD_DEF.DEF in the DRO player.
+DEF NCK REAL ZEIT_1=12, ZEIT_2=45
+DEF NCK INT GUD_COUNT=4
+DEF NCK REAL GUD_FEED=800
+M17

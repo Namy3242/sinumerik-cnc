@@ -1,0 +1,7 @@
+%_N_UGUD_DEF
+;$PATH=/_N_DEF_DIR
+; Sample user GUD definition file for the playback tests.
+DEF CHAN REAL WEG=25.5
+DEF CHAN REAL TIEFE=3
+DEF CHAN REAL SICHER=5
+M17

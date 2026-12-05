@@ -164,6 +164,9 @@ function createStore() {
 		// Type conversion on assignment (manual §1.8).
 		switch (entry.type) {
 			case 'INT':
+				if (typeof value === 'boolean') {
+					return value ? 1 : 0;
+				}
 				if (typeof value !== 'number') {
 					throw new VarError('cannot assign a non-number to INT');
 				}
@@ -172,6 +175,9 @@ function createStore() {
 					: Math.ceil(value - 0.5);
 			case 'REAL':
 			case 'DOUBLE':
+				if (typeof value === 'boolean') {
+					return value ? 1 : 0;
+				}
 				if (typeof value !== 'number') {
 					throw new VarError('cannot assign a non-number to REAL');
 				}

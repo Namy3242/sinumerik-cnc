@@ -1,0 +1,63 @@
+; ================================================
+; TEST_ALL.MPF - feature test for the sinumerik-cnc
+; playback timeline and variable store.
+;
+; In the DRO player: load _N_SGUD_DEF.DEF and
+; _N_UGUD_DEF.DEF as GUD definition files first,
+; keep "evaluate variables" on, then play this file.
+; Everything resolves except the two demo lines
+; marked [DEMO] near the end.
+; ================================================
+
+; ---- DEF: every variable type ----
+DEF REAL RADIUS=15
+DEF REAL WINKEL=45
+DEF INT PASSE=3
+DEF DOUBLE GENAU=0.001
+DEF BOOL FLAG
+DEF CHAR ZEICHEN=65
+DEF STRING[12] MELDUNG="START"
+DEF AXIS DREHACHSE
+DEF REAL FELD[3]=SET(10,20,30)
+DEF REAL FAKTOR[2]=REP(2,2)
+
+; ---- assignments: axis var, bool, string concat ----
+DREHACHSE=Y
+FLAG=(RADIUS>10)
+MELDUNG=MELDUNG<<" OK"
+
+; ---- R parameters and arithmetic functions ----
+R1=RADIUS*COS(WINKEL)
+R2=RADIUS*SIN(WINKEL)
+R3=SQRT(POT(3)+POT(4))
+R4=ATAN2(R2,R1)
+R5=BOUND(0,100,RADIUS+10)
+R6=MINVAL(R1,R2)
+R7=MAXVAL(R1,R2)
+R8=17 DIV 5
+R9=17 MOD 5
+R10=GUD_FEED/2
+R11=ZEIT_1
+R12=FELD[0]+FELD[2]
+R13=FLAG
+
+; ---- motion: rapid, feed, arcs, helical, dwell ----
+N100 G90 G17 G94
+N110 G0 X0 Y0 Z=SICHER
+N120 G1 Z=-TIEFE F100
+N130 G1 X=R1 Y=R2 F=R10
+N140 G2 X=RADIUS Y0 I=-R1 J=-R2 F=GUD_FEED
+N150 G3 X0 Y=RADIUS I=-RADIUS J0
+N160 G2 X=RADIUS Y0 I0 J=-RADIUS Z=-1
+N170 G4 F=R3/5
+N180 G91 G1 X=FELD[1] F=R10
+N190 G90 G0 X0 Y0
+N200 G18 G0 X0 Z=SICHER
+N210 G2 X=10 Z=SICHER I=5 K0 F=R10
+N220 G17 G0 X0 Y0 Z=SICHER
+
+; ---- [DEMO] honest reporting: these stay unresolved ----
+N230 G1 X=$AA_IW F100
+N240 IF FLAG GOTOF ENDE
+ENDE:
+N250 M30
