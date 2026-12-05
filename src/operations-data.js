@@ -17,6 +17,8 @@
 // letters are not part of this dictionary (see the generator
 // in the manual workspace). Meanings are the manual's own
 // short descriptions; nothing is paraphrased or guessed.
+// OPERATION_ALIASES maps an alternate written form the table
+// names in a parenthetical (828D: _TCA) to its entry.
 
 const OPERATIONS = {
 	"A2": {"desc":"Tool orientation: RPY or Euler angle","w":"s","section":"Programming of the tool orientation (A..., B..., C..., LEAD, TILT)","page":335,"manual":"PGAsl"},
@@ -388,8 +390,8 @@ const OPERATIONS = {
 	"G55": {"desc":"2. Adjustable work offset","w":"m","manual":"PGsl"},
 	"G56": {"desc":"3. Adjustable work offset","w":"m","manual":"PGsl"},
 	"G57": {"desc":"4. Adjustable work offset","w":"m","manual":"PGsl"},
-	"G58": {"desc":"(840D sl) Axial programmable work offset, absolute, coarse offset | (828D) (828D) 5. Adjustable work offset","w":"s","manual":"PGsl"},
-	"G59": {"desc":"(840D sl) Axial programmable work offset, additive, fine offset | (828D) (828D) 6. Adjustable work offset","w":"s","manual":"PGsl"},
+	"G58": {"desc":"(840D sl): Axial programmable work offset, absolute, coarse offset / (828D): 5. Adjustable work offset","manual":"PGsl"},
+	"G59": {"desc":"(840D sl): Axial programmable work offset, additive, fine offset / (828D): 6. Adjustable work offset","manual":"PGsl"},
 	"G60": {"desc":"Exact stop - deceleration","w":"m","manual":"PGsl"},
 	"G601": {"desc":"Block change on exact stop fine","w":"m","manual":"PGsl"},
 	"G602": {"desc":"Block change on exact stop coarse","w":"m","manual":"PGsl"},
@@ -840,4 +842,8 @@ const OPERATIONS = {
 	"XOR": {"desc":"Logic exclusive OR","section":"Comparison and logic operations","page":67,"manual":"PGAsl"},
 };
 
-module.exports = { OPERATIONS };
+const OPERATION_ALIASES = {
+	"_TCA": "TCA",
+};
+
+module.exports = { OPERATIONS, OPERATION_ALIASES };

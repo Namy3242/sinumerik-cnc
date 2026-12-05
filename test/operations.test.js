@@ -40,6 +40,36 @@ test('every dictionary key is a plain hoverable word', () => {
 		assert.ok(entry.desc && entry.desc.length >= 3, key);
 		assert.ok(!/TYPE_|Physical unit:/.test(entry.desc), key);
 	}
+	// Aliases are alternate written forms, not entries.
+	const { OPERATION_ALIASES } = require('../src/operations');
+	for (const [alias, target] of Object.entries(OPERATION_ALIASES)) {
+		assert.match(alias, /^_[A-Z][A-Z0-9_]*$/, alias);
+		assert.ok(OPERATIONS[target], alias);
+	}
+});
+
+test('control variants keep both labelled forms (G58 / G59)', () => {
+	assert.strictEqual(
+		OPERATIONS.G58.desc,
+		'(840D sl): Axial programmable work offset, absolute, coarse offset' +
+		' / (828D): 5. Adjustable work offset'
+	);
+	assert.strictEqual(
+		OPERATIONS.G59.desc,
+		'(840D sl): Axial programmable work offset, additive, fine offset' +
+		' / (828D): 6. Adjustable work offset'
+	);
+	// The forms disagree on effectiveness (s vs m), so the
+	// merged entry carries no single marker.
+	assert.strictEqual(OPERATIONS.G58.w, undefined);
+	assert.strictEqual(OPERATIONS.G59.w, undefined);
+});
+
+test('the 828D spelling _TCA resolves to the TCA entry', () => {
+	assert.strictEqual(lookupOperation('_TCA').name, 'TCA');
+	assert.strictEqual(lookupOperation('_tca').name, 'TCA');
+	const hit = operationAtOffset('N10 _TCA', 5);
+	assert.strictEqual(hit.entry.name, 'TCA');
 });
 
 test('an operation inside cycle arguments is found at its own offset', () => {

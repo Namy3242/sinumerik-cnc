@@ -19,19 +19,25 @@
 // G codes, M functions), so an operation entry only surfaces for
 // words those dictionaries do not cover.
 
-const { OPERATIONS } = require('./operations-data');
+const { OPERATIONS, OPERATION_ALIASES } = require('./operations-data');
 const { stripComments, stringSpans } = require('./parser');
 
 /**
  * The dictionary entry for an operation name ("SIN", "whenever"),
  * or null when the manual's table does not list it. Case is
- * normalized away. The returned entry carries its canonical `name`.
+ * normalized away, and an alternate written form the table
+ * names (the 828D's _TCA) resolves to its entry. The returned
+ * entry carries its canonical `name`.
  */
 function lookupOperation(word) {
 	if (!word) {
 		return null;
 	}
-	const name = String(word).toUpperCase().trim();
+	let name = String(word).toUpperCase().trim();
+	if (OPERATION_ALIASES &&
+		Object.prototype.hasOwnProperty.call(OPERATION_ALIASES, name)) {
+		name = OPERATION_ALIASES[name];
+	}
 	if (Object.prototype.hasOwnProperty.call(OPERATIONS, name)) {
 		return { name, ...OPERATIONS[name] };
 	}
@@ -85,4 +91,4 @@ function operationAtOffset(text, offset) {
 	return null;
 }
 
-module.exports = { OPERATIONS, lookupOperation, operationAtOffset };
+module.exports = { OPERATIONS, OPERATION_ALIASES, lookupOperation, operationAtOffset };

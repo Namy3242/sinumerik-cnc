@@ -23,7 +23,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   now shows its own entry instead of the argument description;
   the dotted range rows of the table (H..., R...) no longer
   become dictionary keys; the table's "m/s" effectiveness
-  marker is spelled out as "Modal or non-modal".
+  marker is spelled out as "Modal or non-modal". A second
+  review pass fixed the two control-variant entries (G58,
+  G59): their 840D sl and 828D meanings are now kept as two
+  labelled forms instead of one garbled merged string, and
+  the 828D spelling _TCA resolves to the TCA entry through a
+  generated alias table.
 
 ## [0.12.1]
 
