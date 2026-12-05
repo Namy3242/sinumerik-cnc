@@ -6,6 +6,18 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.13.0]
+
+- NC variable hover: hovering a system variable or machine datum
+  ($AA_..., $P_..., $TC_..., $MN_/$MC_/$MA_/$SC_/$SA_...) shows
+  its meaning, data type, physical unit and read/write access.
+  The dictionary holds 1,851 variables extracted from the
+  official Siemens "SINUMERIK 840D sl NC Variables" list manual
+  (06/2019); every name was verified against the manual text.
+  Names the manual does not list — user variables, R parameters,
+  and the cutting-edge data $TC_DP.. (covered by the tool
+  management manual, not this one) — are not guessed.
+
 ## [0.12.1]
 
 - Signature help fixes (from Copilot review of 0.11.0): no
