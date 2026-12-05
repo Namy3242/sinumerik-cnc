@@ -6,6 +6,17 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.16.0]
+
+- Go to definition now resolves DEF variables across files: when
+  the current file does not define the name, the workspace index
+  (which already tracked PROC definitions in every .mpf / .spf /
+  .def file) also tracks DEF definitions, so a use of a GUD
+  variable in a program jumps to its definition file, e.g.
+  _N_UGUD_DEF.DEF. A definition in the same file still wins, and
+  when several files define the name all of them are offered.
+  Block labels stay within their file.
+
 ## [0.15.0]
 
 - Playback groundwork: the position interpreter can now record

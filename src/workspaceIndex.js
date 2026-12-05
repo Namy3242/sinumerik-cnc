@@ -1,7 +1,7 @@
 'use strict';
 
-// Cross-file index of subprogram definitions, for go-to-definition
-// across the workspace.
+// Cross-file index of subprogram and variable definitions, for
+// go-to-definition across the workspace.
 //
 // This module deliberately has no VS Code API dependency so it can
 // be unit-tested with plain node (see test/workspaceIndex.test.js).
@@ -22,6 +22,12 @@
 // files define the same name, all of them are returned and the
 // editor lets the user pick. Names are not case-sensitive in
 // SINUMERIK, so lookups compare the uppercased form.
+//
+// The index also collects DEF variable definitions ('variable'
+// kind) from every file: a GUD variable lives in a definition file
+// (_N_UGUD_DEF.DEF and friends) while its uses live in programs, so
+// unlike labels — jump targets inside their own program — variables
+// must resolve across files to be useful.
 
 const { stripComments } = require('./parser');
 const { collectDefinitions } = require('./symbols');
@@ -72,6 +78,8 @@ function createIndex() {
 	return {
 		// Uppercased subprogram name -> [{ path, name, start, end }]
 		procDefs: new Map(),
+		// Uppercased variable name -> [{ path, name, start, end }]
+		variableDefs: new Map(),
 		// Uppercased file-derived subprogram name -> Set of paths
 		filesByName: new Map(),
 		// Path -> { name, defs } as last indexed, so a file's old
@@ -86,18 +94,22 @@ function removeFile(index, filePath) {
 	if (!record) {
 		return;
 	}
-	for (const def of record.defs) {
-		const list = index.procDefs.get(def.upper);
-		if (!list) {
-			continue;
+	const dropFrom = (map, defs) => {
+		for (const def of defs) {
+			const list = map.get(def.upper);
+			if (!list) {
+				continue;
+			}
+			const kept = list.filter((d) => d.path !== filePath);
+			if (kept.length > 0) {
+				map.set(def.upper, kept);
+			} else {
+				map.delete(def.upper);
+			}
 		}
-		const kept = list.filter((d) => d.path !== filePath);
-		if (kept.length > 0) {
-			index.procDefs.set(def.upper, kept);
-		} else {
-			index.procDefs.delete(def.upper);
-		}
-	}
+	};
+	dropFrom(index.procDefs, record.defs);
+	dropFrom(index.variableDefs, record.varDefs || []);
 	const paths = index.filesByName.get(record.name);
 	if (paths) {
 		paths.delete(filePath);
@@ -115,31 +127,40 @@ function removeFile(index, filePath) {
  */
 function indexFile(index, filePath, text) {
 	removeFile(index, filePath);
-	const defs = collectDefinitions(text)
+	const collected = collectDefinitions(text);
+	const slim = (def) => ({
+		upper: def.upper,
+		name: def.name,
+		start: def.start,
+		end: def.end
+	});
+	const defs = collected
 		.filter((def) => def.kind === 'subprogram')
-		.map((def) => ({
-			upper: def.upper,
-			name: def.name,
-			start: def.start,
-			end: def.end
-		}));
-	for (const def of defs) {
-		if (!index.procDefs.has(def.upper)) {
-			index.procDefs.set(def.upper, []);
+		.map(slim);
+	const varDefs = collected
+		.filter((def) => def.kind === 'variable')
+		.map(slim);
+	const addTo = (map, list) => {
+		for (const def of list) {
+			if (!map.has(def.upper)) {
+				map.set(def.upper, []);
+			}
+			map.get(def.upper).push({
+				path: filePath,
+				name: def.name,
+				start: def.start,
+				end: def.end
+			});
 		}
-		index.procDefs.get(def.upper).push({
-			path: filePath,
-			name: def.name,
-			start: def.start,
-			end: def.end
-		});
-	}
+	};
+	addTo(index.procDefs, defs);
+	addTo(index.variableDefs, varDefs);
 	const name = subprogramNameForFile(filePath);
 	if (!index.filesByName.has(name)) {
 		index.filesByName.set(name, new Set());
 	}
 	index.filesByName.get(name).add(filePath);
-	index.perFile.set(filePath, { name, defs });
+	index.perFile.set(filePath, { name, defs, varDefs });
 	return index;
 }
 
@@ -184,6 +205,27 @@ function resolveSubprogram(index, name) {
 			.map((path) => ({ path, start: 0, end: 0, via: 'file' }));
 	}
 	return [];
+}
+
+/**
+ * Resolve a variable name to its DEF definitions across the
+ * workspace: [{ path, start, end }] sorted by path, then offset.
+ * Every definition is returned — when several files define the
+ * name, the editor lets the user pick. An unknown name resolves
+ * to an empty array.
+ */
+function resolveVariable(index, name) {
+	const upper = String(name).toUpperCase();
+	const defs = index.variableDefs.get(upper);
+	if (!defs || defs.length === 0) {
+		return [];
+	}
+	return defs
+		.slice()
+		.sort((a, b) =>
+			a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start
+		)
+		.map((def) => ({ path: def.path, start: def.start, end: def.end }));
 }
 
 // Keywords after which an identifier names a subprogram.
@@ -271,6 +313,7 @@ module.exports = {
 	indexFile,
 	removeFile,
 	resolveSubprogram,
+	resolveVariable,
 	subprogramNameForFile,
 	subprogramReferenceAt
 };

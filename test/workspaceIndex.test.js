@@ -11,6 +11,7 @@ const {
 	indexFile,
 	removeFile,
 	resolveSubprogram,
+	resolveVariable,
 	subprogramNameForFile,
 	subprogramReferenceAt
 } = require('../src/workspaceIndex');
@@ -181,4 +182,77 @@ test('a reference in one file resolves through the index', () => {
 	const found = resolveSubprogram(index, ref.name);
 	assert.strictEqual(found.length, 1);
 	assert.strictEqual(found[0].path, DRILL.path);
+});
+
+// --- DEF variables across files ------------------------------------
+
+const GUD = {
+	path: '/ws/_N_UGUD_DEF.def',
+	text: 'DEF NCK REAL TOOL_RADIUS=12.5\nDEF CHAN INT POCKET_COUNT, SPARE_COUNT\nM17'
+};
+const GUD2 = {
+	path: '/ws/_N_MGUD_DEF.def',
+	text: 'DEF REAL TOOL_RADIUS\nDEF BOOL MACHINE_READY'
+};
+const PROG = {
+	path: '/ws/PART.mpf',
+	text: 'G1 X=TOOL_RADIUS F100\nIF POCKET_COUNT>0 GOTOF END\nEND: M30'
+};
+
+test('a DEF variable resolves to its definition file', () => {
+	const index = buildIndex([PROG, GUD]);
+	const found = resolveVariable(index, 'TOOL_RADIUS');
+	assert.strictEqual(found.length, 1);
+	assert.strictEqual(found[0].path, GUD.path);
+	assert.strictEqual(
+		GUD.text.slice(found[0].start, found[0].end),
+		'TOOL_RADIUS'
+	);
+});
+
+test('variable resolution is case-insensitive', () => {
+	const index = buildIndex([GUD]);
+	assert.strictEqual(resolveVariable(index, 'tool_radius').length, 1);
+	assert.strictEqual(resolveVariable(index, 'pocket_count').length, 1);
+});
+
+test('scoped DEF statements index every name they define', () => {
+	const index = buildIndex([GUD]);
+	assert.strictEqual(resolveVariable(index, 'SPARE_COUNT').length, 1);
+});
+
+test('every defining file is returned, sorted by path', () => {
+	const index = buildIndex([GUD, GUD2]);
+	const found = resolveVariable(index, 'TOOL_RADIUS');
+	assert.strictEqual(found.length, 2);
+	assert.strictEqual(found[0].path, GUD2.path);
+	assert.strictEqual(found[1].path, GUD.path);
+});
+
+test('an unknown variable resolves to nothing', () => {
+	const index = buildIndex([GUD]);
+	assert.deepStrictEqual(resolveVariable(index, 'NOPE'), []);
+});
+
+test('variables and subprograms resolve independently', () => {
+	const index = buildIndex([MAIN, DRILL, GUD]);
+	assert.deepStrictEqual(resolveVariable(index, 'DRILL_AUX'), []);
+	assert.deepStrictEqual(resolveSubprogram(index, 'TOOL_RADIUS'), []);
+	assert.strictEqual(resolveSubprogram(index, 'DRILL_AUX').length, 1);
+});
+
+test('re-indexing a file replaces its variable definitions', () => {
+	const index = buildIndex([GUD]);
+	indexFile(index, GUD.path, 'DEF REAL OTHER_VAR\nM17');
+	assert.deepStrictEqual(resolveVariable(index, 'TOOL_RADIUS'), []);
+	assert.strictEqual(resolveVariable(index, 'OTHER_VAR').length, 1);
+});
+
+test('removing a file drops its variable definitions', () => {
+	const index = buildIndex([GUD, GUD2]);
+	removeFile(index, GUD.path);
+	const found = resolveVariable(index, 'TOOL_RADIUS');
+	assert.strictEqual(found.length, 1);
+	assert.strictEqual(found[0].path, GUD2.path);
+	assert.deepStrictEqual(resolveVariable(index, 'POCKET_COUNT'), []);
 });

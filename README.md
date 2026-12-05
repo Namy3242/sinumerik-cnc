@@ -173,25 +173,29 @@ for the names a program defines itself:
 
 - **DEF variables** — `DEF INT MYVAR`, including several variables
   in one statement (`DEF REAL X, Y`), array sizes and initial
-  values. Resolved within the same file only.
+  values. Resolved within the same file first, then across files:
+  a variable defined in another file of the workspace — a GUD
+  definition file such as `_N_UGUD_DEF.DEF`, say — is found there.
 - **Block labels** — `NAME:` at the start of a block, so a jump
   (`GOTOF`, `GOTOB`, `GOTOS`, `GOTO`) can jump to its target.
   Resolved within the same file only.
 - **Subprograms** — `PROC NAME(...)` definitions, found across
   files (see below).
 
-For subprograms, a definition in the same file wins. If the file
-does not define the name, the extension searches the workspace:
-every `.mpf` / `.spf` / `.def` file is indexed for its `PROC`
-definitions, and a call jumps to the definition wherever it is.
+For both subprograms and DEF variables, a definition in the same
+file wins. If the file does not define the name, the extension
+searches the workspace: every `.mpf` / `.spf` / `.def` file is
+indexed for its `PROC` and `DEF` definitions, and the jump goes
+to the definition wherever it is.
 If no file defines a `PROC` with that name, the SINUMERIK
 convention applies — a subprogram lives in the file of the same
 name — and the call jumps to the top of that file (`NAME.spf`)
 instead. When several files define the same name, all of them
-are offered. The cross-file lookup applies to names used as
+are offered. The subprogram lookup applies to names used as
 subprogram calls: after `CALL` or `MCALL`, in an `EXTERN`
-declaration, or as a call at the start of a block. The index
-follows files as they are created, edited and deleted.
+declaration, or as a call at the start of a block; the variable
+lookup applies to any other use of the name. The index follows
+files as they are created, edited and deleted.
 
 Names are matched case-insensitively, as on the control, and
 occurrences inside comments and strings are ignored.
