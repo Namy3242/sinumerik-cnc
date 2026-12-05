@@ -326,6 +326,14 @@ const CYCLE_NAME_RE = /\b(CYCLE[0-9]+|HOLES[0-9]+|POCKET[0-9]+|SLOT[0-9]+|LONGHO
 function interpretProgram(text, options) {
 	const rapidRate =
 		options && options.rapidRate > 0 ? options.rapidRate : 30000;
+	// Optional segment recording (used by src/playback.js): when
+	// options.collectSegments is set, every interpreted motion or
+	// dwell block also appends a segment record — line, kind,
+	// programmed from/to positions, the seconds the block was
+	// priced at, and for arcs the programmed-space center — to
+	// result.segments. Pricing is identical either way.
+	const segments =
+		options && options.collectSegments ? [] : null;
 
 	const code = blankStrings(stripComments(text));
 	const lines = code.split('\n');
@@ -615,6 +623,18 @@ function interpretProgram(text, options) {
 				dwellCount++;
 				interpretedBlocks++;
 				bucketFor(toolAtLine(li)).seconds += fTok.value;
+				if (segments) {
+					segments.push({
+						line: li,
+						kind: 'dwell',
+						motion: 'G4',
+						from: { ...pos },
+						to: { ...pos },
+						feed: null,
+						secs: fTok.value,
+						arc: null
+					});
+				}
 			} else if (sTok) {
 				markUninterpreted('dwell-revolutions', li, 'G4 S…');
 			} else if (fTok) {
@@ -763,6 +783,7 @@ function interpretProgram(text, options) {
 				continue;
 			}
 			const dist = Math.hypot(machine.X, machine.Y, machine.Z);
+			const fromPos = { ...pos };
 			applyTargets();
 			if (effectiveMotion === 'G0') {
 				const secs = (dist / rapidRate) * 60;
@@ -771,6 +792,18 @@ function interpretProgram(text, options) {
 				bucket.seconds += secs;
 				bucket.rapidDistance += dist;
 				interpretedBlocks++;
+				if (segments) {
+					segments.push({
+						line: li,
+						kind: 'rapid',
+						motion: 'G0',
+						from: fromPos,
+						to: { ...pos },
+						feed: null,
+						secs,
+						arc: null
+					});
+				}
 				continue;
 			}
 			// G1: a feed move is only priced when its feed is known.
@@ -789,6 +822,18 @@ function interpretProgram(text, options) {
 			bucket.seconds += secs;
 			bucket.feedDistance += dist;
 			interpretedBlocks++;
+			if (segments) {
+				segments.push({
+					line: li,
+					kind: 'feed',
+					motion: 'G1',
+					from: fromPos,
+					to: { ...pos },
+					feed: eff,
+					secs,
+					arc: null
+				});
+			}
 			continue;
 		}
 
@@ -959,6 +1004,7 @@ function interpretProgram(text, options) {
 			continue;
 		}
 		const dist = Math.hypot(arcLen * factors.plane, helical * factors.w);
+		const fromPos = { ...pos };
 		applyTargets();
 		if (feedMode === 'G93') {
 			markUninterpreted('inverse-time-feed', li, 'G93');
@@ -975,6 +1021,36 @@ function interpretProgram(text, options) {
 		bucket.seconds += secs;
 		bucket.feedDistance += dist;
 		interpretedBlocks++;
+		if (segments) {
+			// The center was computed in machine space; convert it
+			// back to programmed values (only the diameter factor
+			// on X differs) so playback interpolates in the same
+			// coordinates as the from/to positions.
+			const fu = P.u === 'X' ? posFactorX() : 1;
+			const fv = P.v === 'X' ? posFactorX() : 1;
+			segments.push({
+				line: li,
+				kind: 'arc',
+				motion: effectiveMotion,
+				from: fromPos,
+				to: { ...pos },
+				feed: eff,
+				secs,
+				arc: {
+					plane,
+					u: P.u,
+					v: P.v,
+					w: P.w,
+					center: { u: center.u / fu, v: center.v / fv },
+					sweep,
+					// Under diameter programming the machine-space
+					// circle is an ellipse in programmed values;
+					// interpolating it as a circle in programmed
+					// space is approximate (endpoints stay exact).
+					approx: fu !== 1 || fv !== 1
+				}
+			});
+		}
 	}
 
 	const totalMotionBlocks =
@@ -1016,7 +1092,8 @@ function interpretProgram(text, options) {
 		toolChanges,
 		assumptions,
 		controlFlowBlocks,
-		endPosition: { X: pos.X, Y: pos.Y, Z: pos.Z }
+		endPosition: { X: pos.X, Y: pos.Y, Z: pos.Z },
+		...(segments ? { segments } : {})
 	};
 }
 

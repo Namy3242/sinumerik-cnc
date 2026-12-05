@@ -6,6 +6,30 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.15.0]
+
+- Playback groundwork: the position interpreter can now record
+  motion segments (opt-in `collectSegments`), and a new pure
+  module `src/playback.js` builds a timeline from them —
+  `sampleAt` interpolates the axis positions at any time
+  (linear moves lerped, arcs interpolated by angle around
+  their center, the helical out-of-plane axis lerped, dwell
+  held). A standalone DRO player page under `player/` plays a
+  program back with play/pause, speed control, seek and
+  current-line highlight.
+- Variable store: `src/varstore.js` implements DEF user
+  variables, R parameters and NC expression evaluation with
+  the Job Planning manual's semantics (chapter 1: §1.7
+  operator priority, §1.3 arithmetic functions in degrees,
+  §1.8 type conversions), and `src/materialize.js` runs a
+  program's variable layer and rewrites address expressions
+  (`X=R1*2`, `F=...`) to literals, so the interpreter and the
+  timeline can read them. System variables and control flow
+  (IF/WHILE/FOR) stay unresolved and are reported, never
+  guessed. `buildTimeline` exposes this as the
+  `evaluateVariables` option.
+
+
 ## [0.12.1]
 
 - Signature help fixes (from Copilot review of 0.11.0): no

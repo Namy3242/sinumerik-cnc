@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SINUMERIK Playback — 軸現在値シミュレーション</title>
+<style>
+	:root { color-scheme: dark; }
+	* { box-sizing: border-box; }
+	body {
+		margin: 0; padding: 16px;
+		background: #101216; color: #d7dae0;
+		font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif;
+	}
+	h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+	.sub { color: #8a8f98; font-size: 12px; margin-bottom: 14px; }
+	.layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+	.panel {
+		background: #171a1f; border: 1px solid #262b33; border-radius: 10px;
+		padding: 14px;
+	}
+	.program-panel { flex: 1 1 380px; min-width: 320px; }
+	.dro-panel { flex: 0 1 430px; min-width: 320px; }
+	textarea {
+		width: 100%; height: 170px; resize: vertical;
+		background: #0c0e11; color: #d7dae0; border: 1px solid #262b33;
+		border-radius: 6px; padding: 8px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+	}
+	.lines {
+		margin-top: 10px; max-height: 260px; overflow-y: auto;
+		background: #0c0e11; border: 1px solid #262b33; border-radius: 6px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+	}
+	.lines div { padding: 1px 8px; white-space: pre; color: #9aa0a8; }
+	.lines div .ln { display: inline-block; width: 3ch; color: #565d66; text-align: right; margin-right: 10px; }
+	.lines div.active { background: #1d3a2a; color: #eafff1; }
+	.lines div.active .ln { color: #7dc793; }
+	.dro {
+		background: #05070a; border: 1px solid #262b33; border-radius: 8px;
+		padding: 12px 16px; margin-bottom: 12px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	}
+	.axis { display: flex; align-items: baseline; gap: 14px; padding: 3px 0; }
+	.axis .name { color: #7dc793; font-size: 20px; width: 1.2em; }
+	.axis .value { color: #aef2c5; font-size: 34px; letter-spacing: 1px; text-align: right; flex: 1; font-variant-numeric: tabular-nums; }
+	.axis .unit { color: #565d66; font-size: 13px; }
+	.status { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: #c8cdd4; line-height: 1.7; }
+	.status .dim { color: #8a8f98; }
+	.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0 8px; }
+	button, select {
+		background: #232830; color: #e6e9ee; border: 1px solid #343b46;
+		border-radius: 6px; padding: 7px 14px; font-size: 14px; cursor: pointer;
+	}
+	button:hover { background: #2b323d; }
+	button.primary { background: #1d5c33; border-color: #2c7a46; min-width: 96px; }
+	input[type="range"] { width: 100%; accent-color: #2c7a46; }
+	.note { color: #8a8f98; font-size: 12px; line-height: 1.6; margin-top: 10px; }
+	.warn { color: #e0b45c; }
+</style>
+</head>
+<body>
+<h1>SINUMERIK Playback — 軸現在値シミュレーション</h1>
+<div class="sub">NCプログラムを解釈して軸の現在値を再生します（sinumerik-cnc の interpreter + playback を使用）。「変数を評価」を ON にすると DEF / Rパラメータ / 式も解決します。</div>
+
+<div class="layout">
+	<div class="panel program-panel">
+		<textarea id="program" spellcheck="false">DEF REAL RADIUS=20
+DEF INT FEEDV
+FEEDV=600
+N10 G90 G17 G94
+N20 G0 X0 Y0 Z10
+N30 G1 Z0 F100
+N40 G1 X=RADIUS Y0 F=FEEDV
+N50 G3 X0 Y=RADIUS I=-RADIUS J0 F=FEEDV
+N60 G4 F2
+N70 G0 Z10
+M30</textarea>
+		<div class="controls">
+			<button id="load">読み込む</button>
+			<label><input type="checkbox" id="useVars" checked> 変数を評価（DEF / Rパラメータ）</label>
+			<span class="note" id="coverage"></span>
+		</div>
+		<div class="lines" id="lines"></div>
+	</div>
+
+	<div class="panel dro-panel">
+		<div class="dro">
+			<div class="axis"><span class="name">X</span><span class="value" id="posX">—.———</span><span class="unit">mm</span></div>
+			<div class="axis"><span class="name">Y</span><span class="value" id="posY">—.———</span><span class="unit">mm</span></div>
+			<div class="axis"><span class="name">Z</span><span class="value" id="posZ">—.———</span><span class="unit">mm</span></div>
+		</div>
+		<div class="status">
+			<div><span class="dim">ブロック</span> <span id="stBlock">—</span></div>
+			<div><span class="dim">動作</span> <span id="stMotion">—</span>　<span class="dim">送り</span> <span id="stFeed">—</span></div>
+			<div><span class="dim">経過</span> <span id="stTime">0.0 / 0.0 s</span>　<span class="dim">状態</span> <span id="stState">停止</span></div>
+		</div>
+		<div class="controls">
+			<button id="play" class="primary">▶ 再生</button>
+			<button id="rewind">⏮ 先頭</button>
+			<label>速度
+				<select id="speed">
+					<option value="0.1">0.1×</option>
+					<option value="0.25">0.25×</option>
+					<option value="0.5">0.5×</option>
+					<option value="1" selected>1×</option>
+					<option value="2">2×</option>
+					<option value="5">5×</option>
+					<option value="10">10×</option>
+				</select>
+			</label>
+		</div>
+		<input type="range" id="seek" min="0" max="0" step="0.01" value="0">
+		<div class="status" id="varPanel" style="display:none; margin-top:10px;">
+			<div class="dim">変数（プログラム終了時点）</div>
+			<div id="varList"></div>
+		</div>
+		<div class="note">解釈できないブロック（サイクル、制御フロー、解決できない式など）は再生に含まれず、件数だけ表示します。工具交換の待ち時間も含まれません。円弧は中心まわりの角度補間、ドウェル中は停止表示です。</div>
+	</div>
+</div>
+
+<script>
+/*__BUNDLE__*/
+</script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let timeline = null;
+let programLines = [];
+let t = 0;
+let playing = false;
+let lastStamp = null;
+
+function fmt(v) {
+	if (v === null || v === undefined) return '—.———';
+	const s = v < 0 ? '-' : '+';
+	return s + Math.abs(v).toFixed(3).padStart(7, '0');
+}
+
+function build() {
+	const text = $('program').value;
+	programLines = text.split('\n');
+	timeline = Playback.buildTimeline(text, {
+		evaluateVariables: $('useVars').checked
+	});
+	t = 0;
+	playing = false;
+	$('play').textContent = '▶ 再生';
+	$('seek').max = timeline.totalSeconds;
+	$('seek').value = 0;
+	const box = $('lines');
+	box.innerHTML = '';
+	programLines.forEach((line, i) => {
+		const div = document.createElement('div');
+		const ln = document.createElement('span');
+		ln.className = 'ln';
+		ln.textContent = String(i + 1);
+		div.appendChild(ln);
+		div.appendChild(document.createTextNode(line || ' '));
+		div.id = 'line-' + i;
+		box.appendChild(div);
+	});
+	const totalBlocks = timeline.interpretedBlocks + timeline.uninterpreted.length;
+	let cov = '';
+	if (timeline.uninterpreted.length > 0) {
+		cov = '<span class="warn">未解釈 ' + timeline.uninterpreted.length +
+			' ブロック（全 ' + totalBlocks + '）は再生に含まれません</span>';
+	} else {
+		cov = '全 ' + totalBlocks + ' ブロック解釈済み / 合計 ' +
+			timeline.totalSeconds.toFixed(2) + ' s';
+	}
+	const mat = timeline.materialization;
+	if (mat && mat.unresolved.length > 0) {
+		cov += '<br><span class="warn">解決できない式 ' + mat.unresolved.length +
+			' 件（行 ' + mat.unresolved.map((u) => u.line + 1).join(', ') + '）</span>';
+	}
+	$('coverage').innerHTML = cov;
+	if (mat) {
+		const names = Object.keys(mat.variables);
+		$('varPanel').style.display = names.length ? '' : 'none';
+		$('varList').textContent = names.map((n) => {
+			const v = mat.variables[n];
+			return n + ' = ' + (Array.isArray(v) ? JSON.stringify(v) : String(v));
+		}).join('　');
+	} else {
+		$('varPanel').style.display = 'none';
+	}
+	render();
+}
+
+let lastActiveLine = -1;
+function render() {
+	if (!timeline) return;
+	const s = Playback.sampleAt(timeline, t);
+	$('posX').textContent = fmt(s.X);
+	$('posY').textContent = fmt(s.Y);
+	$('posZ').textContent = fmt(s.Z);
+	$('stBlock').textContent = s.line === null ? '—' :
+		'行 ' + (s.line + 1) + '： ' + (programLines[s.line] || '');
+	$('stMotion').textContent = s.motion || '—';
+	$('stFeed').textContent = s.feed ? s.feed + ' mm/min' : '—';
+	$('stTime').textContent = t.toFixed(1) + ' / ' + timeline.totalSeconds.toFixed(1) + ' s';
+	$('stState').textContent = s.done ? '終了' : (playing ? '再生中' : '停止');
+	if (s.line !== lastActiveLine) {
+		if (lastActiveLine >= 0) {
+			const prev = $('line-' + lastActiveLine);
+			if (prev) prev.classList.remove('active');
+		}
+		lastActiveLine = s.line;
+		if (s.line !== null && s.line >= 0) {
+			const el = $('line-' + s.line);
+			if (el) {
+				el.classList.add('active');
+				el.scrollIntoView({ block: 'nearest' });
+			}
+		}
+	}
+	if (document.activeElement !== $('seek')) {
+		$('seek').value = t;
+	}
+}
+
+function loop(stamp) {
+	if (!playing) { lastStamp = null; return; }
+	if (lastStamp === null) lastStamp = stamp;
+	const dt = (stamp - lastStamp) / 1000;
+	lastStamp = stamp;
+	t += dt * parseFloat($('speed').value);
+	if (t >= timeline.totalSeconds) {
+		t = timeline.totalSeconds;
+		playing = false;
+		$('play').textContent = '▶ 再生';
+	}
+	render();
+	if (playing) requestAnimationFrame(loop);
+}
+
+$('play').addEventListener('click', () => {
+	if (!timeline) return;
+	if (!playing && t >= timeline.totalSeconds) t = 0;
+	playing = !playing;
+	$('play').textContent = playing ? '⏸ 一時停止' : '▶ 再生';
+	if (playing) requestAnimationFrame(loop);
+	else render();
+});
+$('rewind').addEventListener('click', () => {
+	t = 0; playing = false;
+	$('play').textContent = '▶ 再生';
+	render();
+});
+$('seek').addEventListener('input', () => {
+	t = parseFloat($('seek').value);
+	render();
+});
+$('load').addEventListener('click', build);
+$('useVars').addEventListener('change', build);
+document.addEventListener('keydown', (e) => {
+	if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) {
+		e.preventDefault();
+		$('play').click();
+	}
+});
+
+build();
+</script>
+</body>
+</html>
