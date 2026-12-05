@@ -81,6 +81,12 @@ M30</textarea>
 			<label><input type="checkbox" id="useVars" checked> 変数を評価（DEF / Rパラメータ）</label>
 			<span class="note" id="coverage"></span>
 		</div>
+		<div class="controls">
+			<label>GUD定義ファイル
+				<input type="file" id="defFiles" multiple>
+			</label>
+			<span class="note" id="defStatus">未読み込み</span>
+		</div>
 		<div class="lines" id="lines"></div>
 	</div>
 
@@ -127,6 +133,7 @@ M30</textarea>
 const $ = (id) => document.getElementById(id);
 let timeline = null;
 let programLines = [];
+let definitionFiles = [];
 let t = 0;
 let playing = false;
 let lastStamp = null;
@@ -141,7 +148,8 @@ function build() {
 	const text = $('program').value;
 	programLines = text.split('\n');
 	timeline = Playback.buildTimeline(text, {
-		evaluateVariables: $('useVars').checked
+		evaluateVariables: $('useVars').checked,
+		definitions: definitionFiles
 	});
 	t = 0;
 	playing = false;
@@ -170,6 +178,16 @@ function build() {
 			timeline.totalSeconds.toFixed(2) + ' s';
 	}
 	const mat = timeline.materialization;
+	if (mat && mat.definitionReport && definitionFiles.length > 0) {
+		const rep = mat.definitionReport;
+		if (rep.diagnostics.length > 0) {
+			cov += '<br><span class="warn">定義ファイルの診断 ' + rep.diagnostics.length +
+				' 件： ' + rep.diagnostics.map((d) =>
+					d.file + ' 行' + (d.line + 1) + '（' + d.reason + '）').join(' / ') + '</span>';
+		}
+		$('defStatus').textContent = definitionFiles.length +
+			' ファイル / 変数 ' + rep.defined + ' 件を定義';
+	}
 	if (mat && mat.unresolved.length > 0) {
 		cov += '<br><span class="warn">解決できない式 ' + mat.unresolved.length +
 			' 件（行 ' + mat.unresolved.map((u) => u.line + 1).join(', ') + '）</span>';
@@ -254,6 +272,14 @@ $('seek').addEventListener('input', () => {
 });
 $('load').addEventListener('click', build);
 $('useVars').addEventListener('change', build);
+$('defFiles').addEventListener('change', async () => {
+	definitionFiles = [];
+	for (const f of $('defFiles').files) {
+		definitionFiles.push({ name: f.name, text: await f.text() });
+	}
+	$('defStatus').textContent = definitionFiles.length + ' ファイル読み込み中…';
+	build();
+});
 document.addEventListener('keydown', (e) => {
 	if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) {
 		e.preventDefault();

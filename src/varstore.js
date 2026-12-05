@@ -122,6 +122,7 @@ function isRParam(name) {
 
 function createStore() {
 	const vars = new Map(); // name -> { type, dims|null, values: flat array }
+	let strictDefine = false; // definition-file loading: no redefinition
 
 	function entryFor(name) {
 		const key = String(name).toUpperCase();
@@ -219,6 +220,9 @@ function createStore() {
 			if (!ALL_TYPES.has(type)) {
 				throw new VarError(`unknown type ${type}`);
 			}
+			if (strictDefine && vars.has(key)) {
+				throw new VarError(`${key} is already defined`);
+			}
 			if (isRParam(key)) {
 				throw new VarError('R parameters are predefined and cannot be DEF-defined');
 			}
@@ -239,6 +243,10 @@ function createStore() {
 		/** Whether a name is usable (declared, or an R parameter). */
 		has(name) {
 			return entryFor(name) !== null;
+		},
+		/** Definition-file mode: DEF of an existing name errors. */
+		setStrictDefine(value) {
+			strictDefine = !!value;
 		},
 		/** The entry for a name, or null. */
 		entry(name) {

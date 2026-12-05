@@ -43,8 +43,14 @@ const CONTROL_WORDS = new Set([
 	'ENDLOOP', 'REPEAT', 'CASE', 'GOTOF', 'GOTOB', 'GOTO', 'GOTOC',
 	'GOTOS', 'WHEN', 'WHENEVER', 'MCALL'
 ]);
-const DEF_ATTRIBUTES_VALUE = new Set(['LLI', 'ULI', 'PHU']);
-const DEF_ATTRIBUTES_FLAG = new Set(['APR', 'APW', 'APRP', 'APWP', 'APRB', 'APWB']);
+// DEF attributes all take a value in definition files
+// (DEF NCK REAL PHU 13 LLI 10 APWP 3 APRP 3 ... — Job Planning
+// §1.1.5 examples); in program DEF lines the access attributes
+// may also appear without one, so the value is optional here.
+const DEF_ATTRIBUTES = new Set([
+	'LLI', 'ULI', 'PHU', 'APR', 'APW', 'APRP', 'APWP', 'APRB', 'APWB'
+]);
+const DEF_SCOPES = new Set(['NCK', 'CHAN']);
 const DEF_TYPES = new Set([
 	'INT', 'REAL', 'DOUBLE', 'BOOL', 'CHAR', 'STRING', 'AXIS', 'FRAME'
 ]);
@@ -109,9 +115,34 @@ function matchLhs(store, tokens, i) {
 	return { name, indices, eqIndex: j };
 }
 
-/** Parse a DEF line (tokens, with tokens[0] === 'DEF'). */
+/** Skip one DEF attribute (keyword + optional signed number). */
+function skipAttribute(tokens, i) {
+	i++;
+	if (tokens[i] && tokens[i].kind === 'op' &&
+		(tokens[i].value === '-' || tokens[i].value === '+')) {
+		i++;
+	}
+	if (tokens[i] && tokens[i].kind === 'number') {
+		i++;
+	}
+	return i;
+}
+
+/** Parse a DEF line (tokens, with tokens[0] === 'DEF'). Handles
+ *  the definition-file forms too: an optional scope (NCK / CHAN)
+ *  after DEF and attributes before the type
+ *  (DEF NCK APWP 3 ... STRING[5] NAME="..."). Returns
+ *  { count, names } — names are the variables it defined. */
 function parseDef(store, tokens) {
 	let i = 1;
+	// Optional scope (definition files).
+	if (tokens[i] && tokens[i].kind === 'ident' && DEF_SCOPES.has(tokens[i].value)) {
+		i++;
+	}
+	// Attributes may precede the type in definition files.
+	while (tokens[i] && tokens[i].kind === 'ident' && DEF_ATTRIBUTES.has(tokens[i].value)) {
+		i = skipAttribute(tokens, i);
+	}
 	let typeTok = tokens[i];
 	if (!typeTok || typeTok.kind !== 'ident') {
 		throw new VarError('DEF without a type');
@@ -128,25 +159,15 @@ function parseDef(store, tokens) {
 		i = ev.pos;
 	}
 	let defined = 0;
+	const names = [];
 	while (i < tokens.length) {
 		const tok = tokens[i];
 		if (tok.kind === 'op' && tok.value === ',') {
 			i++;
 			continue;
 		}
-		if (tok.kind === 'ident' && DEF_ATTRIBUTES_VALUE.has(tok.value)) {
-			i++;
-			if (tokens[i] && tokens[i].kind === 'op' &&
-				(tokens[i].value === '-' || tokens[i].value === '+')) {
-				i++;
-			}
-			if (tokens[i] && tokens[i].kind === 'number') {
-				i++;
-			}
-			continue;
-		}
-		if (tok.kind === 'ident' && DEF_ATTRIBUTES_FLAG.has(tok.value)) {
-			i++;
+		if (tok.kind === 'ident' && DEF_ATTRIBUTES.has(tok.value)) {
+			i = skipAttribute(tokens, i);
 			continue;
 		}
 		if (tok.kind !== 'ident') {
@@ -211,11 +232,12 @@ function parseDef(store, tokens) {
 		}
 		store.define(name, type, dims, initValues);
 		defined++;
+		names.push(name);
 	}
 	if (defined === 0) {
 		throw new VarError('DEF line without a variable');
 	}
-	return defined;
+	return { count: defined, names };
 }
 
 /** Process one line; returns { text, definitions, assignments,
@@ -251,8 +273,8 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 	}
 	try {
 		if (first.kind === 'ident' && first.value === 'DEF') {
-			const defined = parseDef(store, tokens.slice(start));
-			return { text: '', definitions: defined, assignments: 0, substitutions: 0 };
+			const parsed = parseDef(store, tokens.slice(start));
+			return { text: '', definitions: parsed.count, assignments: 0, substitutions: 0 };
 		}
 		if (first.kind === 'ident' && CONTROL_WORDS.has(first.value)) {
 			return { text: rawLine, definitions: 0, assignments: 0, substitutions: 0 };
@@ -350,12 +372,85 @@ function processLine(store, rawLine, lineIndex, unresolved) {
 }
 
 /**
+ * Load GUD definition files (e.g. _N_SGUD_DEF, _N_MGUD_DEF,
+ * _N_UGUD_DEF) into a fresh store. `files` is an array of file
+ * texts or { name, text } objects — any number of files, read by
+ * the caller from wherever they live. Only DEF lines define;
+ * REDEF lines change attributes only and are counted, not
+ * applied; every other line (headers, M17, ...) is ignored.
+ * A DEF line that cannot be read, and a name defined twice,
+ * produce a diagnostic and loading continues with the rest.
+ * Returns { store, defined, redefinitions, diagnostics }.
+ */
+function loadDefinitions(files) {
+	const store = createStore();
+	store.setStrictDefine(true);
+	const diagnostics = [];
+	let defined = 0;
+	let redefinitions = 0;
+	files.forEach((file, fi) => {
+		const name = typeof file === 'string' ? `definitions[${fi}]` : file.name || `definitions[${fi}]`;
+		const text = typeof file === 'string' ? file : file.text;
+		text.split('\n').forEach((rawLine, li) => {
+			const analysis = cutComment(rawLine).trim();
+			if (!analysis) {
+				return;
+			}
+			let tokens;
+			try {
+				tokens = tokenize(analysis);
+			} catch (e) {
+				return; // headers and other non-NC lines
+			}
+			const first = tokens[0];
+			if (!first || first.kind !== 'ident') {
+				return;
+			}
+			if (first.value === 'REDEF') {
+				redefinitions++;
+				return;
+			}
+			if (first.value !== 'DEF') {
+				return;
+			}
+			try {
+				defined += parseDef(store, tokens).count;
+			} catch (e) {
+				if (e instanceof VarError) {
+					diagnostics.push({ file: name, line: li, reason: e.message });
+				} else {
+					throw e;
+				}
+			}
+		});
+	});
+	return { store, defined, redefinitions, diagnostics };
+}
+
+/**
  * Materialize a whole program. Returns the rewritten text (same
  * line count), the processing counts, the lines that could not be
  * resolved, and the store's final snapshot.
+ * `options.store` runs the program on a preloaded store (e.g.
+ * from loadDefinitions); `options.definitions` (definition-file
+ * texts) loads them first and reports them as `definitionReport`.
  */
-function materializeProgram(text) {
-	const store = createStore();
+function materializeProgram(text, options) {
+	let store = (options && options.store) || null;
+	let definitionReport = null;
+	if (!store && options && options.definitions) {
+		const loaded = loadDefinitions(options.definitions);
+		store = loaded.store;
+		definitionReport = {
+			defined: loaded.defined,
+			redefinitions: loaded.redefinitions,
+			diagnostics: loaded.diagnostics
+		};
+	}
+	if (!store) {
+		store = createStore();
+	}
+	store.setStrictDefine(false);
 	const unresolved = [];
 	let definitions = 0;
 	let assignments = 0;
@@ -373,8 +468,9 @@ function materializeProgram(text) {
 		assignments,
 		substitutions,
 		unresolved,
+		definitionReport,
 		variables: store.snapshot()
 	};
 }
 
-module.exports = { materializeProgram, formatNumber };
+module.exports = { materializeProgram, loadDefinitions, formatNumber };

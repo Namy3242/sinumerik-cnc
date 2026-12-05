@@ -28,6 +28,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   (IF/WHILE/FOR) stay unresolved and are reported, never
   guessed. `buildTimeline` exposes this as the
   `evaluateVariables` option.
+- GUD definition files: `loadDefinitions` reads any number of
+  definition files (DEF NCK / DEF CHAN with attributes,
+  initial values and arrays; REDEF counted, not applied) into
+  the store, so programs using global user variables resolve
+  against them. Duplicate names and unreadable DEF lines are
+  reported as diagnostics, never silently dropped.
 
 
 ## [0.12.1]

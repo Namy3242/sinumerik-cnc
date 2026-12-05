@@ -42,18 +42,25 @@ const AXES = ['X', 'Y', 'Z'];
  *   so blocks that use R parameters / DEF variables join the
  *   timeline. The result then carries a `materialization` report
  *   (counts, unresolved lines, final variable values).
+ * - definitions / store (with evaluateVariables): GUD definition
+ *   files loaded into the store before the program runs, so
+ *   global user variables resolve too.
  */
 function buildTimeline(text, options) {
 	let source = text;
 	let materialization = null;
 	if (options && options.evaluateVariables) {
-		const m = materializeProgram(text);
+		const m = materializeProgram(text, {
+			store: options.store,
+			definitions: options.definitions
+		});
 		source = m.text;
 		materialization = {
 			definitions: m.definitions,
 			assignments: m.assignments,
 			substitutions: m.substitutions,
 			unresolved: m.unresolved,
+			definitionReport: m.definitionReport,
 			variables: m.variables
 		};
 	}
