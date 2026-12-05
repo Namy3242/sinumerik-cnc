@@ -172,10 +172,16 @@ F12 (go to definition) and Shift+F12 (find all references) work
 for the names a program defines itself:
 
 - **DEF variables** — `DEF INT MYVAR`, including several variables
-  in one statement (`DEF REAL X, Y`), array sizes and initial
-  values. Resolved within the same file first, then across files:
-  a variable defined in another file of the workspace — a GUD
-  definition file such as `_N_UGUD_DEF.DEF`, say — is found there.
+  in one statement (`DEF REAL X, Y`), array sizes, initial values
+  and the full attribute form (`DEF CHAN REAL PHU 24 … STROM_1`).
+  Resolved within the same file first, then across files when a
+  GUD definition file in the workspace defines the name. Only GUD
+  files are searched: on the control a DEF in a subprogram is a
+  local variable (LUD) that no other program can see, and a DEF
+  in a main program (PUD) cannot be told apart from one, while
+  GUD by definition live in a definition file (`_N_UGUD_DEF.DEF`
+  and its SGUD / MGUD / GUD4–GUD9 siblings) and are visible
+  everywhere.
 - **Block labels** — `NAME:` at the start of a block, so a jump
   (`GOTOF`, `GOTOB`, `GOTOS`, `GOTO`) can jump to its target.
   Resolved within the same file only.
@@ -185,17 +191,22 @@ for the names a program defines itself:
 For both subprograms and DEF variables, a definition in the same
 file wins. If the file does not define the name, the extension
 searches the workspace: every `.mpf` / `.spf` / `.def` file is
-indexed for its `PROC` and `DEF` definitions, and the jump goes
-to the definition wherever it is.
+indexed for its `PROC` definitions, and GUD definition files
+(file names containing `GUD` and ending in `_DEF`) also for
+their `DEF` definitions, and the jump goes to the definition
+wherever it is.
 If no file defines a `PROC` with that name, the SINUMERIK
 convention applies — a subprogram lives in the file of the same
 name — and the call jumps to the top of that file (`NAME.spf`)
-instead. When several files define the same name, all of them
-are offered. The subprogram lookup applies to names used as
-subprogram calls: after `CALL` or `MCALL`, in an `EXTERN`
-declaration, or as a call at the start of a block; the variable
-lookup applies to any other use of the name. The index follows
-files as they are created, edited and deleted.
+instead. When the current file does not define the name and
+several other files do, all of those definitions are offered.
+The subprogram lookup applies to names used as subprogram
+calls: after `CALL` or `MCALL`, in an `EXTERN` declaration, or
+as a call at the start of a block — a name used as a call never
+resolves to a variable. The variable lookup applies to other
+uses of the name, not to jump targets (`GOTOF` and friends).
+The index follows files as they are created, edited and
+deleted.
 
 Names are matched case-insensitively, as on the control, and
 occurrences inside comments and strings are ignored.

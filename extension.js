@@ -110,8 +110,7 @@ const {
 	indexFile,
 	removeFile,
 	resolveSubprogram,
-	resolveVariable,
-	subprogramReferenceAt
+	crossFileDefinitions
 } = require('./src/workspaceIndex');
 
 const SELECTOR = { language: 'sinumerik' };
@@ -609,55 +608,40 @@ function activate(context) {
 				if (definitions.length > 0) {
 					return definitions.map((def) => toLocation(document, def));
 				}
-				// Cross-file lookups through the workspace index. A
-				// name used as a subprogram call resolves to its PROC
-				// definition (or the like-named file); any other name
-				// resolves to a DEF variable definition in another
-				// file, e.g. a GUD definition file. Block labels stay
-				// within the file: a label is a jump target inside its
-				// own program.
-				const selfKey = indexKey(document.uri);
-				const toIndexLocations = async (candidates) => {
-					const locations = [];
-					for (const candidate of candidates) {
-						if (candidate.path === selfKey) {
-							continue;
-						}
-						const uri = vscode.Uri.parse(candidate.path);
-						try {
-							const target =
-								await vscode.workspace.openTextDocument(uri);
-							locations.push(
-								new vscode.Location(
-									uri,
-									new vscode.Range(
-										target.positionAt(candidate.start),
-										target.positionAt(candidate.end)
-									)
-								)
-							);
-						} catch {
-							// The indexed file disappeared in the meantime.
-						}
-					}
-					return locations;
-				};
-				const reference = subprogramReferenceAt(
+				// Cross-file lookups go through the workspace index:
+				// the decision (subprogram call vs. GUD variable, and
+				// which candidates apply) lives in crossFileDefinitions
+				// so it can be unit-tested; only the conversion to
+				// Locations happens here.
+				const cross = crossFileDefinitions(
+					workspaceIndex,
 					document.getText(),
-					document.offsetAt(position)
+					document.offsetAt(position),
+					indexKey(document.uri)
 				);
-				if (reference && reference.name.toUpperCase() === upper) {
-					const locations = await toIndexLocations(
-						resolveSubprogram(workspaceIndex, word)
-					);
-					if (locations.length > 0) {
-						return locations;
+				if (!cross) {
+					return undefined;
+				}
+				const locations = [];
+				for (const candidate of cross.candidates) {
+					const uri = vscode.Uri.parse(candidate.path);
+					try {
+						const target =
+							await vscode.workspace.openTextDocument(uri);
+						locations.push(
+							new vscode.Location(
+								uri,
+								new vscode.Range(
+									target.positionAt(candidate.start),
+									target.positionAt(candidate.end)
+								)
+							)
+						);
+					} catch {
+						// The indexed file disappeared in the meantime.
 					}
 				}
-				const varLocations = await toIndexLocations(
-					resolveVariable(workspaceIndex, word)
-				);
-				return varLocations.length > 0 ? varLocations : undefined;
+				return locations.length > 0 ? locations : undefined;
 			}
 		}),
 		vscode.languages.registerReferenceProvider(SELECTOR, {

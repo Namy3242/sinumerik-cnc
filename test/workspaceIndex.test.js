@@ -12,6 +12,8 @@ const {
 	removeFile,
 	resolveSubprogram,
 	resolveVariable,
+	crossFileDefinitions,
+	isGudDefinitionFile,
 	subprogramNameForFile,
 	subprogramReferenceAt
 } = require('../src/workspaceIndex');
@@ -255,4 +257,133 @@ test('removing a file drops its variable definitions', () => {
 	assert.strictEqual(found.length, 1);
 	assert.strictEqual(found[0].path, GUD2.path);
 	assert.deepStrictEqual(resolveVariable(index, 'POCKET_COUNT'), []);
+});
+
+// --- GUD-only cross-file variables (Job Planning §1.1.5) -----------
+
+test('GUD definition files are recognized by name', () => {
+	for (const path of [
+		'/ws/_N_SGUD_DEF.def',
+		'/ws/_N_MGUD_DEF.def',
+		'/ws/_N_UGUD_DEF.def',
+		'/ws/_N_GUD4_DEF.def',
+		'C:\\PRG\\_n_ugud_def.DEF'
+	]) {
+		assert.strictEqual(isGudDefinitionFile(path), true, path);
+	}
+	for (const path of ['/ws/MAIN.mpf', '/ws/SUB.spf', '/ws/GUDRUN.mpf', '/ws/_N_UGUD.def']) {
+		assert.strictEqual(isGudDefinitionFile(path), false, path);
+	}
+});
+
+test('a DEF inside a subprogram (LUD) does not resolve across files', () => {
+	const sub = {
+		path: '/ws/SUB2.spf',
+		text: 'PROC SUB2\nDEF INT VAR2\nVAR2=1\nRET'
+	};
+	const index = buildIndex([sub]);
+	assert.deepStrictEqual(resolveVariable(index, 'VAR2'), []);
+});
+
+test('a DEF in a plain program file does not resolve across files', () => {
+	const prog = { path: '/ws/MAIN.mpf', text: 'DEF REAL TEMP\nG1 X=TEMP\nM30' };
+	const index = buildIndex([prog]);
+	assert.deepStrictEqual(resolveVariable(index, 'TEMP'), []);
+});
+
+test('SGUD and GUD4 definition files resolve like UGUD', () => {
+	const sgud = { path: '/ws/_N_SGUD_DEF.def', text: 'DEF NCK INT SYS_VAR' };
+	const g4 = { path: '/ws/_N_GUD4_DEF.def', text: 'DEF CHAN REAL CHAN_VAR' };
+	const index = buildIndex([sgud, g4]);
+	assert.strictEqual(resolveVariable(index, 'SYS_VAR').length, 1);
+	assert.strictEqual(resolveVariable(index, 'CHAN_VAR').length, 1);
+});
+
+test('a GUD file can hold a PROC and a variable of the same name', () => {
+	const mixed = {
+		path: '/ws/_N_UGUD_DEF.def',
+		text: 'DEF INT SHARED\nPROC SHARED()\nRET'
+	};
+	const index = buildIndex([mixed]);
+	const vars = resolveVariable(index, 'SHARED');
+	assert.strictEqual(vars.length, 1);
+	assert.strictEqual(mixed.text.slice(vars[0].start, vars[0].end), 'SHARED');
+	assert.strictEqual(vars[0].start, 8);
+	const procs = resolveSubprogram(index, 'SHARED');
+	assert.strictEqual(procs.length, 1);
+	assert.strictEqual(procs[0].via, 'proc');
+});
+
+test('duplicate DEFs in one GUD file are all returned, once', () => {
+	const dup = { path: '/ws/_N_UGUD_DEF.def', text: 'DEF INT DUP\nDEF REAL DUP\nM17' };
+	const index = buildIndex([dup]);
+	indexFile(index, dup.path, dup.text);
+	const found = resolveVariable(index, 'DUP');
+	assert.strictEqual(found.length, 2);
+	assert.strictEqual(found[0].start, 8);
+	assert.strictEqual(found[1].start, 21);
+});
+
+test('re-indexing a GUD file drops only the removed variables', () => {
+	const file = { path: '/ws/_N_UGUD_DEF.def', text: 'DEF INT KEEP, DROP' };
+	const index = buildIndex([file]);
+	indexFile(index, file.path, 'DEF INT KEEP');
+	assert.strictEqual(resolveVariable(index, 'KEEP').length, 1);
+	assert.deepStrictEqual(resolveVariable(index, 'DROP'), []);
+});
+
+// --- crossFileDefinitions: the provider's decision -----------------
+
+const crossAt = (index, text, name, selfPath) =>
+	crossFileDefinitions(index, text, text.indexOf(name), selfPath);
+
+test('a call resolves cross-file as a subprogram (PROC)', () => {
+	const index = buildIndex([MAIN, DRILL, GUD]);
+	const cross = crossAt(index, MAIN.text, 'DRILL_AUX', MAIN.path);
+	assert.strictEqual(cross.kind, 'subprogram');
+	assert.strictEqual(cross.candidates.length, 1);
+	assert.strictEqual(cross.candidates[0].path, DRILL.path);
+});
+
+test('a call falls back to the like-named file, not to a variable', () => {
+	const index = buildIndex([MAIN, FINISH, GUD]);
+	const cross = crossAt(index, MAIN.text, 'FINISH', MAIN.path);
+	assert.strictEqual(cross.kind, 'subprogram');
+	assert.strictEqual(cross.candidates[0].via, 'file');
+});
+
+test('a call with no subprogram target never lands on a variable', () => {
+	// TOOL_RADIUS is a GUD variable, but here it is used as a call.
+	const text = 'N10 TOOL_RADIUS\nM30';
+	const index = buildIndex([GUD]);
+	const cross = crossAt(index, text, 'TOOL_RADIUS', PROG.path);
+	assert.strictEqual(cross.kind, 'subprogram');
+	assert.deepStrictEqual(cross.candidates, []);
+});
+
+test('an ordinary variable use resolves to the GUD definition', () => {
+	const index = buildIndex([PROG, GUD]);
+	const cross = crossAt(index, PROG.text, 'TOOL_RADIUS', PROG.path);
+	assert.strictEqual(cross.kind, 'variable');
+	assert.strictEqual(cross.candidates.length, 1);
+	assert.strictEqual(cross.candidates[0].path, GUD.path);
+});
+
+test('candidates from the current file are excluded', () => {
+	const index = buildIndex([GUD]);
+	const cross = crossAt(index, GUD.text, 'TOOL_RADIUS', GUD.path);
+	assert.strictEqual(cross.kind, 'variable');
+	assert.deepStrictEqual(cross.candidates, []);
+});
+
+test('a GOTOF target does not resolve to a GUD variable', () => {
+	const text = 'GOTOF TOOL_RADIUS\nM30';
+	const index = buildIndex([GUD]);
+	assert.strictEqual(crossAt(index, text, 'TOOL_RADIUS', PROG.path), null);
+});
+
+test('a name inside a comment does not resolve', () => {
+	const text = '; setup uses TOOL_RADIUS here\nM30';
+	const index = buildIndex([GUD]);
+	assert.strictEqual(crossAt(index, text, 'TOOL_RADIUS', PROG.path), null);
 });

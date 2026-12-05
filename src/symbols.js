@@ -127,6 +127,52 @@ function splitTopLevel(s) {
 	return segments;
 }
 
+// DEF attributes that stand between the type keyword and the
+// first variable name (Job Planning §1.1.5): the preprocessing
+// stop and the initialization time are bare keywords; the
+// physical unit, the limit values and the access rights each
+// carry a numeric value. Manufacturer GUD files in particular
+// are written in this full form ("DEF CHAN REAL PHU 24 LLI 0
+// ULI 10 STROM_1, STROM_2"), and the attribute keywords must
+// never be mistaken for variable names.
+const DEF_BARE_ATTRIBUTES = new Set(['SYNR', 'SYNW', 'SYNRW', 'INIPO', 'INIRE', 'INICF', 'PRLOC']);
+const DEF_VALUE_ATTRIBUTES = new Set(['PHU', 'LLI', 'ULI', 'APR', 'APW', 'APRP', 'APWP', 'APRB', 'APWB']);
+
+/**
+ * The length of the attribute prefix at the start of `rest` (the
+ * text after a DEF type keyword): the attributes described above,
+ * in syntax order. Stops at the first token that is not an
+ * attribute, which is where the variable names begin.
+ */
+function defAttributePrefixLength(rest) {
+	let i = 0;
+	for (;;) {
+		const ws = /^\s+/.exec(rest.slice(i));
+		if (ws) {
+			i += ws[0].length;
+		}
+		const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest.slice(i));
+		if (!word) {
+			return i;
+		}
+		const upper = word[0].toUpperCase();
+		if (DEF_BARE_ATTRIBUTES.has(upper)) {
+			i += word[0].length;
+			continue;
+		}
+		if (DEF_VALUE_ATTRIBUTES.has(upper)) {
+			const tail = rest.slice(i + word[0].length);
+			const value = /^\s*[+-]?(\d+\.?\d*|\.\d+)/.exec(tail);
+			if (!value) {
+				return i;
+			}
+			i += word[0].length + value[0].length;
+			continue;
+		}
+		return i;
+	}
+}
+
 /**
  * Collect the variables defined by one DEF line. `words` are the
  * line's word tokens and `defIndex` is the index of the DEF token.
@@ -141,9 +187,10 @@ function defVariables(line, words, defIndex) {
 	if (t >= words.length || !DEF_TYPES.has(words[t].word)) {
 		return [];
 	}
-	// The rest of the line, from the end of the type keyword on, is a
-	// comma-separated list of defined names. A STRING type may carry
-	// its length first ("DEF STRING[20] NAME"): skip that bracket.
+	// The rest of the line, from the end of the type keyword on, is
+	// an optional attribute list followed by a comma-separated list
+	// of defined names. A STRING type may carry its length first
+	// ("DEF STRING[20] NAME"): skip that bracket.
 	let rest = line.content.slice(words[t].end - line.start);
 	const lead = rest.length - rest.trimStart().length;
 	if (rest.trimStart().startsWith('[')) {
@@ -153,7 +200,9 @@ function defVariables(line, words, defIndex) {
 		}
 		rest = rest.slice(0, lead) + ' '.repeat(close + 1 - lead) + rest.slice(close + 1);
 	}
-	const base = words[t].end;
+	const skip = defAttributePrefixLength(rest);
+	rest = rest.slice(skip);
+	const base = words[t].end + skip;
 	const definitions = [];
 	for (const segment of splitTopLevel(rest)) {
 		const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(segment.text);

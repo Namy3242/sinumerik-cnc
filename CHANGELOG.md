@@ -8,14 +8,25 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [0.16.0]
 
-- Go to definition now resolves DEF variables across files: when
-  the current file does not define the name, the workspace index
-  (which already tracked PROC definitions in every .mpf / .spf /
-  .def file) also tracks DEF definitions, so a use of a GUD
-  variable in a program jumps to its definition file, e.g.
-  _N_UGUD_DEF.DEF. A definition in the same file still wins, and
-  when several files define the name all of them are offered.
-  Block labels stay within their file.
+- Go to definition now resolves DEF variables across files —
+  restricted to GUD definition files (file names containing GUD
+  and ending in _DEF, e.g. _N_UGUD_DEF.DEF), the only variables
+  visible from every program (Job Planning §1.1.5). A use of a
+  GUD variable in a program jumps to its definition file; DEFs
+  in program files are local (LUD) or program-global (PUD) and
+  stay same-file, as do block labels. A definition in the same
+  file still wins, a name used as a subprogram call never
+  resolves to a variable, and when several GUD files define the
+  name all of them are offered.
+- DEF parsing now understands the full attribute form of
+  §1.1.5: attributes between the type and the names (SYNR /
+  SYNW / SYNRW, INIPO / INIRE / INICF / PRLOC, PHU, LLI, ULI and
+  the APR/APW access rights, each with its value) are skipped,
+  so a manufacturer GUD line such as "DEF CHAN REAL PHU 24
+  LLI 0 ULI 10 STROM_1, STROM_2" yields STROM_1 and STROM_2 —
+  previously the first name was lost and PHU itself was indexed
+  as a variable. This also fixes same-file jumps and references
+  for such definitions.
 
 ## [0.15.0]
 

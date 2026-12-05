@@ -104,3 +104,63 @@ test('occurrences of a label include its definition and jumps to it', () => {
 	const occurrences = collectOccurrences(text, 'LOOP1');
 	assert.strictEqual(occurrences.length, 2);
 });
+
+test('a full-syntax DEF skips its attributes and keeps every name', () => {
+	// Job Planning §1.1.5, Example 1 (MGUD block): PHU / LLI / ULI
+	// and the access rights stand between the type and the names.
+	const text =
+		'DEF CHAN REAL PHU 24 LLI 0 ULI 10 STROM_1, STROM_2';
+	const defs = collectDefinitions(text).filter(
+		(d) => d.kind === 'variable'
+	);
+	assert.deepStrictEqual(
+		defs.map((d) => d.name),
+		['STROM_1', 'STROM_2']
+	);
+	for (const def of defs) {
+		assert.strictEqual(text.slice(def.start, def.end), def.name);
+	}
+});
+
+test('access-right attributes do not hide the first variable', () => {
+	// Job Planning §1.1.5, Example 1, second definition.
+	const text =
+		'DEF NCK REAL PHU 13 LLI 10 APWP 3 APRP 3 APWB 0 APRB 2 ZEIT_1=12, ZEIT_2=45';
+	const defs = collectDefinitions(text).filter(
+		(d) => d.kind === 'variable'
+	);
+	assert.deepStrictEqual(
+		defs.map((d) => d.name),
+		['ZEIT_1', 'ZEIT_2']
+	);
+});
+
+test('bare DEF attributes (PP stop, initialization time) are skipped', () => {
+	const defs = collectDefinitions('DEF REAL SYNRW INIRE TEMP1').filter(
+		(d) => d.kind === 'variable'
+	);
+	assert.deepStrictEqual(
+		defs.map((d) => d.name),
+		['TEMP1']
+	);
+});
+
+test('a name that merely starts like an attribute is still a name', () => {
+	const defs = collectDefinitions(
+		'DEF INT SYNR_COUNT, INIPO_FLAG'
+	).filter((d) => d.kind === 'variable');
+	assert.deepStrictEqual(
+		defs.map((d) => d.name),
+		['SYNR_COUNT', 'INIPO_FLAG']
+	);
+});
+
+test('signed limit values in a full-syntax DEF are skipped', () => {
+	const defs = collectDefinitions(
+		'DEF REAL LLI -10.5 ULI 10 RANGE_V'
+	).filter((d) => d.kind === 'variable');
+	assert.deepStrictEqual(
+		defs.map((d) => d.name),
+		['RANGE_V']
+	);
+});
