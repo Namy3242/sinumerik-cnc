@@ -307,6 +307,21 @@ Siemens manual content described above.
 
 Syntax highlighting and snipets are covered for basic CNC command.
 
+### 0.12.2
+
+Machining time estimate correctness fixes (Copilot review of
+0.12.0): expressions are consumed whole and recognized across
+spaces, DIAM90 works and diameter-mode switches convert the
+stored position, frame changes rebase the stored position,
+G53 keeps the programmable frame (only SUPA suppresses it),
+unexpanded cycles and subprogram calls invalidate the state
+they may have changed, MCALL is tracked as the modal call it
+is, G96 transitions and G74/G75/CT are handled correctly,
+compact blocks are no longer mistaken for subprogram calls,
+and a helical arc with an unknown start is excluded.
+Signature help's argument counting is now linear-time in
+string-heavy documents.
+
 ### 0.12.1
 
 Signature help fixes: no signature inside a comment after an
