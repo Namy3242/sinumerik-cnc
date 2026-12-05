@@ -6,6 +6,19 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.14.0]
+
+- NC language element hover: hovering a function or keyword of
+  the NC language (SIN, SPRINT, WHILE, WHENEVER, DEF, REDEF,
+  MCALL, ...) shows its meaning, its modal/non-modal
+  effectiveness and the manual section that describes it. The
+  dictionary holds 821 operations extracted from section 17.1
+  "Operations" of the official Siemens "SINUMERIK 840D sl Job
+  Planning" programming manual (09/2011, 6FC5398-2BP40-2BA0).
+  The dedicated cycle/frame/G/M dictionaries take precedence;
+  operators, ranges and single-letter axis names are excluded,
+  and unlisted words are not guessed.
+
 ## [0.12.1]
 
 - Signature help fixes (from Copilot review of 0.11.0): no

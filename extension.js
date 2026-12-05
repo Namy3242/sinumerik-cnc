@@ -89,6 +89,7 @@ const { renumberBlocks } = require('./src/renumber');
 const { extractToolList, formatToolReport } = require('./src/tools');
 const { estimateMachiningTime, formatEstimateReport } = require('./src/estimate');
 const { formatProgram } = require('./src/format');
+const { operationAtOffset } = require('./src/operations');
 const { checkUndefinedSubprograms } = require('./src/undefinedCalls');
 const {
 	createIndex,
@@ -100,6 +101,35 @@ const {
 } = require('./src/workspaceIndex');
 
 const SELECTOR = { language: 'sinumerik' };
+
+function operationMarkdown(entry) {
+	const md = new vscode.MarkdownString();
+	md.appendMarkdown(`**${entry.name}** — ${entry.desc}\n\n`);
+	const facts = [];
+	if (entry.w === 'm') {
+		facts.push('Modal');
+	} else if (entry.w === 's') {
+		facts.push('Non-modal');
+	} else if (entry.w) {
+		facts.push(`Effectiveness ${entry.w}`);
+	}
+	if (entry.note) {
+		facts.push(entry.note);
+	}
+	if (facts.length > 0) {
+		md.appendMarkdown(`${facts.join(' · ')}\n\n`);
+	}
+	if (entry.manual || entry.section) {
+		const ref = [entry.manual, entry.section].filter(Boolean).join(' — ');
+		md.appendMarkdown(
+			`See: ${ref}${entry.page ? `, p.${entry.page}` : ''}\n\n`
+		);
+	}
+	md.appendMarkdown(
+		'NC language element (Job Planning manual §17.1 "Operations", 09/2011)'
+	);
+	return md;
+}
 
 function mcodeMarkdown(entry) {
 	const md = new vscode.MarkdownString();
@@ -292,6 +322,20 @@ function activate(context) {
 						new vscode.Range(
 							document.positionAt(mHit.start),
 							document.positionAt(mHit.end)
+						)
+					);
+				}
+				// An NC language element (function, keyword, ...)
+				// from the Job Planning operations table. Asked
+				// last, so the dedicated dictionaries above win
+				// for words they cover.
+				const oHit = operationAtOffset(document.getText(), offset);
+				if (oHit) {
+					return new vscode.Hover(
+						operationMarkdown(oHit.entry),
+						new vscode.Range(
+							document.positionAt(oHit.start),
+							document.positionAt(oHit.end)
 						)
 					);
 				}
