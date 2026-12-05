@@ -12,12 +12,18 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   the NC language (SIN, SPRINT, WHILE, WHENEVER, DEF, REDEF,
   MCALL, ...) shows its meaning, its modal/non-modal
   effectiveness and the manual section that describes it. The
-  dictionary holds 821 operations extracted from section 17.1
+  dictionary holds 819 operations extracted from section 17.1
   "Operations" of the official Siemens "SINUMERIK 840D sl Job
   Planning" programming manual (09/2011, 6FC5398-2BP40-2BA0).
   The dedicated cycle/frame/G/M dictionaries take precedence;
   operators, ranges and single-letter axis names are excluded,
   and unlisted words are not guessed.
+- Hover review fixes (self-review of 0.14.0): an operation used
+  inside a cycle call's arguments (SIN in CYCLE81(SIN(30), ...))
+  now shows its own entry instead of the argument description;
+  the dotted range rows of the table (H..., R...) no longer
+  become dictionary keys; the table's "m/s" effectiveness
+  marker is spelled out as "Modal or non-modal".
 
 ## [0.12.1]
 

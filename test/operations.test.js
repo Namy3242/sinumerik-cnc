@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const { OPERATIONS, lookupOperation, operationAtOffset } = require('../src/operations');
 
 test('the dictionary covers the manual operations table', () => {
-	assert.strictEqual(Object.keys(OPERATIONS).length, 821);
+	assert.strictEqual(Object.keys(OPERATIONS).length, 819);
 	// An arithmetic function (Job Planning p.64).
 	assert.strictEqual(OPERATIONS.SIN.desc, 'Sine (trigon. function)');
 	assert.strictEqual(OPERATIONS.SIN.page, 64);
@@ -28,9 +28,26 @@ test('the dictionary covers the manual operations table', () => {
 });
 
 test('operators, ranges and single letters are not in the dictionary', () => {
-	for (const name of ['=', '>=', '/', 'A', 'B', 'X', 'G505 TO G599', 'M41 ... M45']) {
+	for (const name of ['=', '>=', '/', 'A', 'B', 'X', 'G505 TO G599', 'M41 ... M45', 'H...', 'R...']) {
 		assert.strictEqual(lookupOperation(name), null, name);
 	}
+});
+
+test('every dictionary key is a plain hoverable word', () => {
+	for (const key of Object.keys(OPERATIONS)) {
+		assert.match(key, /^[A-Z][A-Z0-9_]*$/, key);
+		const entry = OPERATIONS[key];
+		assert.ok(entry.desc && entry.desc.length >= 3, key);
+		assert.ok(!/TYPE_|Physical unit:/.test(entry.desc), key);
+	}
+});
+
+test('an operation inside cycle arguments is found at its own offset', () => {
+	// The hover provider asks operationAtOffset before the
+	// cycle-argument description, so SIN here must resolve.
+	const text = 'CYCLE81(SIN(30), 0, 2, -10)';
+	const hit = operationAtOffset(text, text.indexOf('SIN') + 1);
+	assert.strictEqual(hit.entry.name, 'SIN');
 });
 
 test('SETMS keeps both written forms of the manual table', () => {

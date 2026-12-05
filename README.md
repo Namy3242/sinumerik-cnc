@@ -81,7 +81,7 @@ function (SIN, SPRINT, STRLEN, ...), a program-control keyword
 WHENEVER, ...), DEF/REDEF/DEFINE and the other keywords of the
 programming language — shows its meaning, whether it is modal,
 and the manual section that describes it. The dictionary holds
-821 operations extracted from section 17.1 "Operations" of the
+819 operations extracted from section 17.1 "Operations" of the
 official Siemens "SINUMERIK 840D sl Job Planning" programming
 manual (09/2011, valid for 840D sl / 840DE sl and 828D with CNC
 software 4.4). The dedicated dictionaries win: a word the cycle,

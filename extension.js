@@ -110,6 +110,8 @@ function operationMarkdown(entry) {
 		facts.push('Modal');
 	} else if (entry.w === 's') {
 		facts.push('Non-modal');
+	} else if (entry.w === 'm/s') {
+		facts.push('Modal or non-modal (m/s)');
 	} else if (entry.w) {
 		facts.push(`Effectiveness ${entry.w}`);
 	}
@@ -260,6 +262,20 @@ function activate(context) {
 						);
 					}
 					if (call.closeParen > 0 && offset > call.openParen && offset < call.closeParen) {
+						// A language element used inside an argument
+						// (SIN in CYCLE81(SIN(30), ...)) has its own
+						// dictionary entry and wins over the argument
+						// description below.
+						const oHit = operationAtOffset(document.getText(), offset);
+						if (oHit) {
+							return new vscode.Hover(
+								operationMarkdown(oHit.entry),
+								new vscode.Range(
+									document.positionAt(oHit.start),
+									document.positionAt(oHit.end)
+								)
+							);
+						}
 						const arg = call.args.find((a) => offset >= a.start && offset <= a.end);
 						if (!arg) {
 							return undefined;
