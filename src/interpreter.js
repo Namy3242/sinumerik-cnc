@@ -101,7 +101,7 @@ function expressionEnd(line, pos) {
 	let needOperator = false;
 	let canSuffix = false; // the last term can take a (…)/[…] suffix
 	for (;;) {
-		while (k < line.length && line[k] === ' ') {
+		while (k < line.length && (line[k] === ' ' || line[k] === '\t')) {
 			k++;
 		}
 		const ch = line[k];
@@ -171,14 +171,14 @@ function expressionEnd(line, pos) {
  */
 function parseValue(line, pos) {
 	let k = pos;
-	while (k < line.length && line[k] === ' ') {
+	while (k < line.length && (line[k] === ' ' || line[k] === '\t')) {
 		k++;
 	}
 	let hadEquals = false;
 	if (line[k] === '=') {
 		hadEquals = true;
 		k++;
-		while (k < line.length && line[k] === ' ') {
+		while (k < line.length && (line[k] === ' ' || line[k] === '\t')) {
 			k++;
 		}
 	}
@@ -200,7 +200,7 @@ function parseValue(line, pos) {
 	const endNum = k + m[0].length;
 	const nextCh = line[endNum];
 	let look = endNum;
-	while (line[look] === ' ') {
+	while (line[look] === ' ' || line[look] === '\t') {
 		look++;
 	}
 	const spacedCh = line[look];
@@ -264,7 +264,10 @@ function scanBlockWords(line) {
 			// to a meaningless "DIAM" and drop the mode entirely.
 			let end = j + 2;
 			let word = 'DIAM90';
-			if (line[end] === 'A' && !/[0-9]/.test(line[end + 1] || '')) {
+			if (
+				(line[end] || '').toUpperCase() === 'A' &&
+				!/[0-9]/.test(line[end + 1] || '')
+			) {
 				word = 'DIAM90A';
 				end++;
 			}
@@ -410,18 +413,40 @@ function arcFrameFactors(state, u, v, w) {
 	return { plane: Math.abs(s[u]), w: Math.abs(s[w]) };
 }
 
+// Frame states whose components are partly unknown cannot be
+// compared by value: TRANS X=R1 and TRANS X=R2 both serialize
+// their X translation as null, yet they are different frames
+// and the travel between them depends on R2-R1. Such a state is
+// therefore identified by identity (a per-state uid) instead of
+// by its values, so a checkpoint change between two unknown
+// frames still triggers a rebase — whose null-aware arithmetic
+// then invalidates exactly the coordinates that depend on the
+// unknown components.
+const frameUids = new WeakMap();
+let nextFrameUid = 1;
+
 /** A comparable signature of everything that defines a frame. */
 function frameSignature(state) {
 	const r = state.rotation || { x: 0, y: 0, z: 0 };
 	const t = state.translation || { X: 0, Y: 0, Z: 0 };
-	return [
+	const values = [
 		state.isIdentity,
 		state.rotationKnown,
 		r.x, r.y, r.z,
 		state.scale.X, state.scale.Y, state.scale.Z,
 		state.mirror.X, state.mirror.Y, state.mirror.Z,
 		t.X, t.Y, t.Z
-	].join('|');
+	];
+	const hasUnknown =
+		state.rotationKnown === false ||
+		values.some((v) => v === null || v === undefined);
+	if (hasUnknown) {
+		if (!frameUids.has(state)) {
+			frameUids.set(state, nextFrameUid++);
+		}
+		return `unknown-frame-${frameUids.get(state)}`;
+	}
+	return values.join('|');
 }
 
 /**
@@ -611,7 +636,11 @@ function interpretProgram(text, options) {
 
 	const code = blankStrings(stripComments(text));
 	const lines = code.split('\n');
-	const origLines = text.split('\n');
+	// Comment-stripped lines with string contents intact: the
+	// CALL / MCALL fallbacks below match against these, so a
+	// quoted subprogram name survives while a call mentioned
+	// inside a trailing comment cannot reactivate anything.
+	const codeLines = stripComments(text).split('\n');
 	const lineStarts = [];
 	{
 		let pos = 0;
@@ -680,6 +709,13 @@ function interpretProgram(text, options) {
 		if (call.via === 'block' && isCompactBlockName(call.name)) {
 			continue;
 		}
+		if (call.via === 'block' && call.name.toUpperCase() === 'CT') {
+			// A standalone CT block selects the tangential-
+			// transition arc mode; it is an NC word, not a
+			// subprogram call, and must reach the motion-state
+			// handling below.
+			continue;
+		}
 		if (!subprogramLines.has(li)) {
 			subprogramLines.set(li, call.name);
 		}
@@ -743,7 +779,9 @@ function interpretProgram(text, options) {
 	let planeSet = false;
 	let feedMode = 'G94'; // 'G94' | 'G95' | 'G93'
 	let feedModeSet = false;
+	let feedModeKnown = true; // false after an unexpanded call
 	let css = false; // G96 constant cutting speed
+	let cssKnown = true; // false after an unexpanded call
 	let feed = null; // mm/min under G94, mm/rev under G95
 	let feedKnown = false;
 	let spindle = null; // rpm from an S literal
@@ -809,6 +847,13 @@ function interpretProgram(text, options) {
 		invalidatePositions();
 		feedKnown = false;
 		spindleKnown = false;
+		// An unexpanded subprogram can also switch modal groups:
+		// it may leave G95 active, or G96, behind. The stored
+		// feedMode / css values are therefore untrusted until a
+		// block names the group again — an F or S word alone
+		// does not restore them.
+		feedModeKnown = false;
+		cssKnown = false;
 	};
 
 	// Diameter factors for the transverse axis X (manual §2.8.4.6):
@@ -823,6 +868,9 @@ function interpretProgram(text, options) {
 
 	// Effective feed in mm/min, or null when it cannot be known.
 	const effectiveFeed = () => {
+		if (!feedModeKnown || !cssKnown) {
+			return null;
+		}
 		if (!feedKnown || feed === null) {
 			return null;
 		}
@@ -834,6 +882,14 @@ function interpretProgram(text, options) {
 		}
 		return feed;
 	};
+
+	// Why a feed cannot be priced, for the coverage report.
+	const noFeedDetail = () =>
+		!feedModeKnown || !cssKnown
+			? 'unknown-mode'
+			: css
+				? 'G96'
+				: feedMode;
 
 	// A modal call (MCALL) re-runs after every traversing
 	// block: once a block has traversed, the call has executed
@@ -963,8 +1019,8 @@ function interpretProgram(text, options) {
 		// runs an unknown subprogram. A bare MCALL is the modal
 		// cancellation: it runs nothing and counts nothing.
 		if (keywords.has('MCALL')) {
-			const m = /\bMCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/.exec(
-				origLines[li] || ''
+			const m = /\bMCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/i.exec(
+				codeLines[li] || ''
 			);
 			if (m) {
 				activeModalCall = {
@@ -979,8 +1035,8 @@ function interpretProgram(text, options) {
 			continue;
 		}
 		if (keywords.has('CALL')) {
-			const m = /\bCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/.exec(
-				origLines[li] || ''
+			const m = /\bCALL\b[ \t]*"?([A-Za-z_][A-Za-z0-9_]*)/i.exec(
+				codeLines[li] || ''
 			);
 			markUninterpreted('subprogram', li, m ? m[1] : 'CALL');
 			invalidateCallState();
@@ -1037,19 +1093,26 @@ function interpretProgram(text, options) {
 			} else if (g === 93 || g === 94 || g === 95) {
 				feedMode = `G${g}`;
 				feedModeSet = true;
-				if (css) {
+				feedModeKnown = true;
+				if (g !== 93) {
 					// G94/G95 replace G96 in group 15: constant
-					// cutting speed ends here. The stored S was
-					// a cutting speed (m/min), not an rpm — drop
-					// it so it is never reused as one. (An S word
+					// cutting speed is off once either is named,
+					// whether or not it was on. The stored S was
+					// a cutting speed (m/min), not an rpm, only
+					// while css was actually on — drop it then so
+					// it is never reused as an rpm. (An S word
 					// later in this same block is applied after
 					// this loop and wins, as it should.)
+					if (css) {
+						spindle = null;
+						spindleKnown = false;
+					}
 					css = false;
-					spindle = null;
-					spindleKnown = false;
+					cssKnown = true;
 				}
 			} else if (g === 96) {
 				css = true;
+				cssKnown = true;
 				feedModeSet = true;
 			} else if (g === 97) {
 				if (css) {
@@ -1057,6 +1120,7 @@ function interpretProgram(text, options) {
 					spindleKnown = false;
 				}
 				css = false;
+				cssKnown = true;
 				feedModeSet = true;
 			}
 		}
@@ -1130,6 +1194,21 @@ function interpretProgram(text, options) {
 			continue; // modal-only block: not motion-relevant
 		}
 
+		const bucket = bucketFor(toolAtLine(li));
+		const frame = suppressed ? IDENTITY_FRAME : frameAtLine(li);
+		// The stored position is expressed in the frame of the
+		// block that established it. Under a different frame the
+		// same physical point has different coordinates, so
+		// rebase before any delta is taken from it — and before
+		// the G74 / G75 handling below clears axes, so the axes
+		// are cleared in the CURRENT frame's coordinates rather
+		// than the old frame's (where a cleared X would leave a
+		// retained Y to resurrect it at the next rebase).
+		if (frameSignature(frame) !== frameSignature(posFrame)) {
+			rebasePosition(pos, posFrame, frame, posFactorX());
+			posFrame = frame;
+		}
+
 		// G74 / G75 (approach reference point / fixed point) are
 		// non-modal special motion (G group 2): their axis words
 		// do not name the endpoint — the machine's reference
@@ -1147,17 +1226,6 @@ function interpretProgram(text, options) {
 			}
 			positionKnownOnce = true;
 			continue;
-		}
-
-		const bucket = bucketFor(toolAtLine(li));
-		const frame = suppressed ? IDENTITY_FRAME : frameAtLine(li);
-		// The stored position is expressed in the frame of the
-		// block that established it. Under a different frame the
-		// same physical point has different coordinates, so
-		// rebase before any delta is taken from it.
-		if (frameSignature(frame) !== frameSignature(posFrame)) {
-			rebasePosition(pos, posFrame, frame, posFactorX());
-			posFrame = frame;
 		}
 
 		// Position targets in programmed values, per axis.
@@ -1303,13 +1371,13 @@ function interpretProgram(text, options) {
 				continue;
 			}
 			// G1: a feed move is only priced when its feed is known.
-			if (feedMode === 'G93') {
+			if (feedModeKnown && feedMode === 'G93') {
 				markUninterpreted('inverse-time-feed', li, 'G93');
 				continue;
 			}
 			const eff = effectiveFeed();
 			if (eff === null || eff <= 0) {
-				markUninterpreted('no-feed', li, css ? 'G96' : feedMode);
+				markUninterpreted('no-feed', li, noFeedDetail());
 				continue;
 			}
 			const secs = (dist / eff) * 60;
@@ -1498,13 +1566,13 @@ function interpretProgram(text, options) {
 		}
 		const dist = Math.hypot(arcLen * factors.plane, helical * factors.w);
 		applyTargets();
-		if (feedMode === 'G93') {
+		if (feedModeKnown && feedMode === 'G93') {
 			markUninterpreted('inverse-time-feed', li, 'G93');
 			continue;
 		}
 		const eff = effectiveFeed();
 		if (eff === null || eff <= 0) {
-			markUninterpreted('no-feed', li, css ? 'G96' : feedMode);
+			markUninterpreted('no-feed', li, noFeedDetail());
 			continue;
 		}
 		const secs = (dist / eff) * 60;

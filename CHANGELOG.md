@@ -57,6 +57,32 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   - Under DIAM90, a G91 radius increment now updates the
     diameter-valued stored X position (a radius increment of
     10 moves the stored diameter by 20).
+- Still further interpreter fixes (from Copilot re-review of
+  0.12.2):
+  - Tabs count as whitespace in expression consumption and in
+    the numeric lookahead: `X=R1<TAB>+<TAB>X10` stays one
+    expression, and `F=600<TAB>/<TAB>2` is no longer accepted
+    as the literal 600.
+  - Lowercase `diam90a` is the DIAM90A keyword (the suffix
+    check no longer depends on the source case).
+  - A standalone `CT` block is the tangential-transition arc
+    mode, not a subprogram call, so its continuations are
+    excluded as CT.
+  - An unexpanded subprogram call also leaves the feed mode
+    (G93/G94/G95) and constant cutting speed (G96) unknown:
+    later moves stay excluded (`no-feed`) until a block names
+    the group again, instead of being priced with stale modes.
+  - The quoted-name CALL / MCALL fallbacks match
+    case-insensitively and against comment-stripped lines, so
+    `mcall "HELPER"` registers and an MCALL mentioned in a
+    trailing comment no longer reactivates a call.
+  - G74/G75 clear their traversed axes after the stored
+    position is rebased into the current frame, so a retained
+    perpendicular axis cannot resurrect them.
+  - Frame checkpoints with unknown components are compared
+    by identity, not by value: `TRANS X=R1` and `TRANS X=R2`
+    are different frames, and the move after the second is
+    excluded instead of priced from the first's origin.
 
 ## [0.12.1]
 

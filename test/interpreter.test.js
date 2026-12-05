@@ -651,3 +651,79 @@ test('DIAM90: a G91 radius increment updates the diameter-stored X', () => {
 	approx(r.feedDistance, 20);
 	assert.strictEqual(r.endPosition.X, 100);
 });
+
+test('scanner: tabs inside an expression do not split it', () => {
+	const toks = scanBlockWords('G1 X=R1\t+\tX10 F600');
+	const xs = toks.filter((t) => t.letter === 'X');
+	assert.strictEqual(xs.length, 1);
+	assert.strictEqual(xs[0].literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X=R1\t+\tX10 F600');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind.expression, 1);
+});
+
+test('scanner: a tab before an operator keeps F= an expression', () => {
+	const [f] = scanBlockWords('F=600\t/\t2').filter((t) => t.letter === 'F');
+	assert.strictEqual(f.literal, false);
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\nG1 X10 F=600\t/\t2');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+});
+
+test('scanner: lowercase diam90a is the DIAM90A keyword', () => {
+	const toks = scanBlockWords('diam90a(X)');
+	assert.strictEqual(toks[0].word, 'DIAM90A');
+	assert.ok(!toks.some((t) => t.letter === 'A'));
+	const r = interpretProgram('G90 G94\nG0 X0 Y0\ndiam90a(X)\nG1 X10 F600');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['diameter-programming'], 1);
+});
+
+test('a standalone CT block selects CT motion, not a subprogram', () => {
+	const r = interpretProgram('G0 X0 Y0\nG1 X10 F600\nCT\nX20 F600\nX30 F600');
+	assert.strictEqual(r.uninterpretedByKind.subprogram || 0, 0);
+	assert.strictEqual(r.uninterpretedByKind['unsupported-motion'], 2);
+	approx(r.feedDistance, 10);
+});
+
+test('an unexpanded call leaves the feed mode unknown until restated', () => {
+	const text = 'G90 G94\nG0 X0 Y0\nHELPER\nG0 X0\nG1 X10 F0.1 S1000';
+	const r = interpretProgram(text);
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['no-feed'], 1);
+	assert.strictEqual(
+		r.uninterpreted.find((u) => u.kind === 'no-feed').detail,
+		'unknown-mode'
+	);
+	// Restating the group restores pricing: G95 with F0.1 at
+	// S1000 is 100 mm/min, so 10 mm takes 6 seconds.
+	const r2 = interpretProgram(text + '\nG95 G1 X20 F0.1 S1000');
+	approx(r2.feedSeconds, 6);
+});
+
+test('G74 clears its axes in the current frame, not the old one', () => {
+	const r = interpretProgram('ROT Z90\nG0 X0 Y10\nROT\nG74 X1\nG1 X0 F600');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+});
+
+test('two different unknown frames are not interchangeable', () => {
+	const r = interpretProgram('TRANS X=R1\nG0 X0 Y0\nTRANS X=R2\nG1 X10 F600');
+	assert.strictEqual(r.feedSeconds, 0);
+	assert.strictEqual(r.uninterpretedByKind['no-start-position'], 1);
+	// The same known frame twice stays interchangeable.
+	const r2 = interpretProgram('TRANS X10\nG0 X0 Y0\nTRANS X10\nG1 X10 F600');
+	approx(r2.feedSeconds, 1);
+});
+
+test('a lowercase quoted MCALL definition still registers', () => {
+	const r = interpretProgram('G0 X0 Y0\nmcall "HELPER"\nG1 X10 F600\nG1 X20');
+	// Definition + one execution per traversing block after it.
+	assert.strictEqual(r.uninterpretedByKind.subprogram, 3);
+});
+
+test('an MCALL mentioned in a trailing comment does not reactivate', () => {
+	const r = interpretProgram('G0 X0 Y0\nMCALL ; cancel MCALL HELPER\nG1 X10 F600');
+	assert.strictEqual(r.uninterpretedByKind.subprogram || 0, 0);
+	approx(r.feedDistance, 10);
+});
